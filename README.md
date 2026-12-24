@@ -35,7 +35,8 @@ If your position is not found, open **Settings**, click **Recalibrate** next to 
 ## Limits
 
 - Custom games on Windows only. Players in Korea should not use it: Riot restricts apps that use the League client there.
-- A nearby enemy is heard only while your minimap shows an icon where they are: one hidden by fog of war or a brush can still be heard if a visible enemy stands right next to them, or for a few seconds after they disappear. The minimap shows what your whole team sees.
+- A nearby enemy is heard only while your minimap shows an icon where they are: one hidden by fog of war or a brush can still be heard if a visible enemy stands right next to them, or for a few seconds after they disappear (about 1 s, 4 s against an ally's icon). The minimap shows what your whole team sees.
+- When icons overlap, an enemy you can see may go silent by mistake, mostly when they stand almost exactly under an ally's icon for more than about 4 s.
 - The position comes from reading the minimap, so it can be wrong for a while when several icons overlap.
 - Voice is peer to peer: the players in your room can see your IP address.
 
