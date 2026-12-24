@@ -1,36 +1,54 @@
-# rift-voice
+# Rift Voice
 
-> Proximity voice chat for League of Legends custom games.  
-> The closer you are to another player, the louder they sound.
+Proximity voice chat for League of Legends custom games: the closer a champion is on the map, the louder you hear its player.
 
-Built with C# Avalonia + ASP.NET Core SignalR.
+Windows only. Free and open source. No account, no Discord: players are known by their Riot ID.
 
 ## How it works
 
-Each player runs the app alongside League of Legends. Your position is detected from your minimap and sent to a shared server. The server calculates distances between all players in real time; the players' voices go peer to peer (WebRTC), each one at the volume the server computed — invisible champions (Shaco, Evelynn) can still be heard if they're nearby.
-
-## Features
-
-- Proximity-based voice — volume scales with in-game distance
-- Distance only: a champion hidden by fog of war or a brush can still be heard nearby (see [docs/compliance.md](docs/compliance.md))
-- Calibration overlay — adjust minimap region directly over the game
-- Self-hostable server — run on your machine or homelab
-- No memory reading, no injection, no automation: Riot's local APIs and a capture of the minimap only (see [docs/compliance.md](docs/compliance.md))
-
-## Getting started
-```bash
-# Server
-cd LoLProximityChat.Server
-dotnet run
-
-# Client
-cd LoLProximityChat.App
-dotnet run
+```mermaid
+flowchart LR
+    A["Rift Voice, player A"] -- "position on the map" --> S["Server"]
+    B["Rift Voice, player B"] -- "position on the map" --> S
+    S -- "volume of each player" --> A
+    S -- "volume of each player" --> B
+    A <-- "voice, peer to peer" --> B
 ```
 
-On first launch the app asks for your mic (Windows' default is preselected) and the mode: push-to-talk (V) or voice detection. If the minimap is not found, open the settings (gear), click **Recalibrate** next to Minimap and adjust the rectangle over your minimap.
+1. The app reads Riot's local APIs to know the players of the custom game, and finds your champion on the minimap with color detection and an image classifier, on your PC.
+2. It sends that position to the server, which computes a volume for each pair of players: 100 % up to 900 units, then a fade to silence at 1350 units, about a champion's sight range.
+3. Voices go directly between the players (WebRTC, Opus), and only to those who are in range.
 
-No account is needed: players are known by their Riot ID. While you wait in a custom lobby, the app lists its players and shows who has Rift Voice open.
+It reads no game memory, injects nothing and sends no input to the game: see [docs/compliance.md](docs/compliance.md).
+
+## Play
+
+You need Windows 10 or 11, and every player who wants to talk needs the app.
+
+1. Download `RiftVoice.exe` from the [latest release](https://github.com/thomas-bsn/riftvoice/releases/latest) and start it. There is nothing to install.
+2. Pick your mic and how you talk: push-to-talk (`V` by default) or voice detection.
+3. Create or join a custom game in League. The app shows who in the lobby has Rift Voice.
+4. Play: the app joins the voice room on the loading screen and leaves it at the end of the game.
+
+If your position is not found, open **Settings**, click **Recalibrate** next to **Minimap**, and place the rectangle over your minimap.
+
+## Limits
+
+- Custom games on Windows only. Players in Korea should not use it: Riot restricts apps that use the League client there.
+- Hearing depends on distance only: a nearby enemy hidden by fog of war or a brush can be heard if they talk.
+- The position comes from reading the minimap, so it can be wrong for a while when several icons overlap.
+- Voice is peer to peer: the players in your room can see your IP address.
+
+## Run from source
+
+With the .NET 8 SDK, on Windows for the app (the server runs anywhere):
+
+```bash
+dotnet run --project LoLProximityChat.Server
+dotnet run --project LoLProximityChat.App
+```
+
+This Debug build uses the local server, `http://localhost:5128`. Run the tests with `dotnet test LoLProximityChat.Tests`.
 
 ## Server
 
@@ -81,7 +99,7 @@ Settings are stored in `%APPDATA%\LoLProximityChat\config.json` (`ServerUrl`, `M
 
 ## Testing without League
 
-**Test mode.** When no game is running, click **🧪 Mode test** in the main window. The client joins room `TEST` and sends a fixed position at the map center (7400, 7400) every second. Your player name is your Riot ID if the League client is open, else your Windows user name. Click **■ Stop test** to leave the room.
+**Test mode** (Debug build only). When no game is running, click **Try it without League** in the main window. The client joins room `TEST` and sends a fixed position at the map center (7400, 7400) every second. Your player name is your Riot ID if the League client is open, else your Windows user name. Click **■ Stop test** to leave the room.
 
 **FakePlayer.** A console client that joins a room and moves around:
 
@@ -101,10 +119,6 @@ dotnet run -- --name "Bot#TEST"
 It starts at (7227, 7400), next to the test-mode position. Keys: `R` / `E` move 500 units closer to / farther from the test-mode position, `M` back to the center, `F` far away (out of range), `D` dead / alive, `Q` quit. Volumes received from the server are printed.
 
 It has no voice: it shows the volumes the server computes. Both sides must use the same `--server` and room. Volume stays at 100 % up to 900 units, then fades to 0 at 1350 units (a champion's sight range).
-
-## Screenshots
-
-<!-- TODO -->
 
 ## Credits
 
