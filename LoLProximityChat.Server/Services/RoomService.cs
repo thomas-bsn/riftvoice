@@ -23,7 +23,7 @@
             public DateTimeOffset PositionAt;
             public List<MapPoint> EnemyIcons = new(); // what its minimap shows, without saying who is who
             public DateTimeOffset EnemyIconsAt; // default: never received
-            public readonly Dictionary<string, DateTimeOffset> LastSeen = new(); // enemy → last time an icon matched it
+            public readonly Dictionary<string, DateTimeOffset> LastSeen = new(); // player → time of the last list with an icon where they are
             public bool Dead; // a dead player is heard only by the dead
             public string Champion = ""; // Data Dragon key, e.g. "Zed"
             public int Skin;
@@ -150,16 +150,19 @@
             }
         }
 
-        // The enemy icons on this player's minimap; an empty list says it sees nobody
-        public void UpdateVisibleEnemies(string connectionId, List<MapPoint>? icons)
+        // The enemy icons on this player's minimap; an empty list says it sees nobody. Returns the room to recompute when no
+        // recent position of theirs does it (tracker lost, dead): a vanished enemy would be cut late. Otherwise null
+        public string? UpdateVisibleEnemies(string connectionId, List<MapPoint>? icons)
         {
             // untrusted input: 5 enemies and some false detections fit in 10
             icons = (icons ?? new()).Take(MaxIcons).Where(i => i is not null && float.IsFinite(i.X) && float.IsFinite(i.Y)).ToList();
             lock (_lock)
             {
-                if (!_connections.TryGetValue(connectionId, out var key)) return;
+                if (!_connections.TryGetValue(connectionId, out var key)) return null;
                 var player = _rooms[key.gameId].Players[key.playerName];
-                (player.EnemyIcons, player.EnemyIconsAt) = (icons, _time.GetUtcNow());
+                var now = _time.GetUtcNow();
+                (player.EnemyIcons, player.EnemyIconsAt) = (icons, now);
+                return player.Position.HasValue && now - player.PositionAt <= VisibleGrace ? null : key.gameId;
             }
         }
 
@@ -211,6 +214,7 @@
                 var now      = _time.GetUtcNow();
                 var fresh    = room.Players.Where(p => p.Value.Position.HasValue && p.Value.PositionAt >= now - StalePosition).ToList();
                 positioned   = fresh.ToDictionary(p => p.Key, p => (p.Value.ConnectionId, p.Value.Position!.Value));
+                RecordSightings(fresh);
                 muted        = (from l in fresh from s in fresh where l.Key != s.Key
                                 select (pair: (l.Key, s.Key), reason: MuteReason(gameId, l.Value, s.Key, s.Value, now)))
                                .ToDictionary(m => m.pair, m => m.reason);
@@ -245,6 +249,17 @@
             return result;
         }
 
+        // Which players each one's last list shows, dated from that list: an old list must not count as a new sighting.
+        // The rule comes from LoLProxChat's Camera mode (src/services/camera-hearing.ts, commit f78993a): an enemy is heard
+        // only while its icon is drawn on the listener's minimap. There the app decides, here the server (#69).
+        private static void RecordSightings(List<KeyValuePair<string, Player>> players)
+        {
+            foreach (var (_, listener) in players)
+                foreach (var (name, speaker) in players)
+                    if (listener.EnemyIcons.Any(i => Distance((i.X, i.Y), speaker.Position!.Value) <= VisibleRadius))
+                        listener.LastSeen[name] = listener.EnemyIconsAt;
+        }
+
         // Why the listener can't hear the speaker at any distance, shown in /admin's log. null: the distance decides
         private static string? MuteReason(string gameId, Player listener, string speakerName, Player speaker, DateTimeOffset now)
         {
@@ -252,9 +267,7 @@
             var allies = listener.Team != "" && listener.Team == speaker.Team; // unknown team: treated as an enemy
             if (allies || speaker.Dead || gameId == TestRoom) return null;
             if (listener.Dead) return "listener dead"; // the living enemies around a dead player are not on its screen
-            if (now - listener.EnemyIconsAt > StaleIcons) return "no recent enemy icons from the listener";
-            var at = speaker.Position!.Value;
-            if (listener.EnemyIcons.Any(i => Distance((i.X, i.Y), at) <= VisibleRadius)) listener.LastSeen[speakerName] = now;
+            if (now - listener.EnemyIconsAt > VisibleGrace) return "no recent enemy icons from the listener";
             return listener.LastSeen.TryGetValue(speakerName, out var seen) && now - seen <= VisibleGrace ? null : "not on the listener's minimap";
         }
 
@@ -316,16 +329,14 @@
         // icon stops sending, and an old position would keep its player audible where they no longer are (#54).
         public static readonly TimeSpan StalePosition = TimeSpan.FromSeconds(5);
 
-        // How far an enemy icon may be from the position that enemy sends and still be them: about one minimap icon.
-        // Provisional, until measured in real games (#72).
+        // How far an enemy icon may be from the position that enemy sends and still be them: about half a minimap icon.
+        // shortcut: a guess, not measured, tune it once captures of real games exist (#72)
         public const float VisibleRadius = 640f;
         public const int MaxIcons = 10;
 
-        // An enemy stays heard this long after its icon vanishes, so that one missed image does not chop the voice
+        // An enemy stays heard this long after the last list that showed its icon, so that one missed image does not chop
+        // the voice. No newer list (the app sends ~4 a second) ends it too: the app no longer sees the minimap.
         public static readonly TimeSpan VisibleGrace = TimeSpan.FromSeconds(1);
-
-        // The app sends its list ~4 times a second: past this age it no longer sees the minimap, so no enemy is heard
-        public static readonly TimeSpan StaleIcons = TimeSpan.FromSeconds(2);
 
         // Adapted from LoLProxChat, server/src/volumes.ts (commit 3d6c76b, 2026-10-17): 100 % up to a ranged trade in
         // lane, then a quadratic fade to silence at a champion's sight range, the same for allies and enemies.

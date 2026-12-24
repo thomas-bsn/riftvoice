@@ -51,7 +51,7 @@ public class FogOfWarTests
         Join("Me", "ORDER");
         Join("Enemy", "CHAOS");
 
-        Sees("Me", 5000, 600); // 600 units off: one minimap icon, the two trackers never agree exactly
+        Sees("Me", 5000, 600); // 600 units off: about half a minimap icon, the two trackers never agree exactly
         Assert.Equal(1f, Volume("Me", "Enemy"));
         Assert.Equal(0f, Volume("Enemy", "Me")); // its own list decides for it
 
@@ -93,16 +93,33 @@ public class FogOfWarTests
     }
 
     [Fact]
-    public void A_list_older_than_2_seconds_shows_nobody()
+    public void The_grace_second_runs_from_the_last_list_that_showed_the_enemy()
     {
         Join("Me", "ORDER");
         Join("Enemy", "CHAOS");
         Sees("Me", 0);
 
-        Wait(2);
-        Assert.Equal(1f, Volume("Me", "Enemy"));
-        Wait(0.1); // no extra second: the app stopped looking, the icon did not vanish
-        Assert.Equal(0f, Volume("Me", "Enemy"));
+        var heardAt = new List<int>(); // ms, a recompute every 200 ms
+        for (var ms = 0; ms <= 4000; ms += 200)
+        {
+            if (ms >= 2400) Sees("Me"); // lists stopped after the first one, then resume, empty
+            if (Volume("Me", "Enemy") > 0) heardAt.Add(ms);
+            Wait(0.2);
+        }
+
+        Assert.Equal([0, 200, 400, 600, 800, 1000], heardAt);
+    }
+
+    // Without a recent position of the listener, no position update recomputes its volumes: its list has to
+    [Fact]
+    public void A_list_asks_for_a_recompute_only_when_its_sender_has_no_recent_position()
+    {
+        Join("Me", "ORDER");
+
+        Assert.Null(_rooms.UpdateVisibleEnemies("Me", []));
+        _time.Advance(TimeSpan.FromSeconds(1.1));
+        Assert.Equal("ROOM", _rooms.UpdateVisibleEnemies("Me", []));
+        Assert.Null(_rooms.UpdateVisibleEnemies("nobody", []));
     }
 
     [Fact]

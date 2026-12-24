@@ -70,8 +70,12 @@ namespace LoLProximityChat.Server.Hubs
             await SendVolumesAsync(gameId);
         }
 
-        // Sent with every tracker pass, even empty. No volumes sent from here: the next position update does it
-        public void UpdateVisibleEnemies(List<RoomService.MapPoint> icons) => _rooms.UpdateVisibleEnemies(Context.ConnectionId, icons);
+        // Sent with every tracker pass, even empty. Volumes only when no position update is there to send them
+        public async Task UpdateVisibleEnemies(List<RoomService.MapPoint> icons)
+        {
+            if (_rooms.UpdateVisibleEnemies(Context.ConnectionId, icons) is { } gameId)
+                await SendVolumesAsync(gameId);
+        }
 
         public async Task SetDead(bool dead)
         {

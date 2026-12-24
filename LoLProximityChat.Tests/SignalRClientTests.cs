@@ -10,8 +10,7 @@ namespace LoLProximityChat.Tests;
 
 public class SignalRClientTests
 {
-    [Fact]
-    public async Task OnPlayerJoined_receives_the_name_from_hub()
+    private static async Task<WebApplication> StartServerAsync()
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -19,9 +18,16 @@ public class SignalRClientTests
         builder.Services.AddSingleton<RoomService>();
         builder.Services.AddSingleton<ServerStats>();
         builder.Services.AddSingleton<PresenceService>();
-        await using var app = builder.Build();
+        var app = builder.Build();
         app.MapHub<ProximityHub>("/proximity");
         await app.StartAsync();
+        return app;
+    }
+
+    [Fact]
+    public async Task OnPlayerJoined_receives_the_name_from_hub()
+    {
+        await using var app = await StartServerAsync();
         var url = app.Urls.First();
 
         await using var alice = new SignalRClient(url);
@@ -40,15 +46,7 @@ public class SignalRClientTests
     [Fact]
     public async Task A_client_without_a_protocol_version_is_told_to_update_and_a_current_one_is_not()
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSignalR();
-        builder.Services.AddSingleton<RoomService>();
-        builder.Services.AddSingleton<ServerStats>();
-        builder.Services.AddSingleton<PresenceService>();
-        await using var app = builder.Build();
-        app.MapHub<ProximityHub>("/proximity");
-        await app.StartAsync();
+        await using var app = await StartServerAsync();
         var url = app.Urls.First();
 
         // a build from before the version check: no ?v=
@@ -77,15 +75,7 @@ public class SignalRClientTests
     [Fact]
     public async Task Same_name_in_another_room_does_not_affect_the_player()
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSignalR();
-        builder.Services.AddSingleton<RoomService>();
-        builder.Services.AddSingleton<ServerStats>();
-        builder.Services.AddSingleton<PresenceService>();
-        await using var app = builder.Build();
-        app.MapHub<ProximityHub>("/proximity");
-        await app.StartAsync();
+        await using var app = await StartServerAsync();
         var url = app.Urls.First();
 
         await using var alice   = new SignalRClient(url);
@@ -113,15 +103,7 @@ public class SignalRClientTests
     [Fact]
     public async Task Each_player_is_told_who_hears_it()
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSignalR();
-        builder.Services.AddSingleton<RoomService>();
-        builder.Services.AddSingleton<ServerStats>();
-        builder.Services.AddSingleton<PresenceService>();
-        await using var app = builder.Build();
-        app.MapHub<ProximityHub>("/proximity");
-        await app.StartAsync();
+        await using var app = await StartServerAsync();
         var url = app.Urls.First();
 
         await using var alice = new SignalRClient(url);
@@ -143,15 +125,7 @@ public class SignalRClientTests
     [Fact]
     public async Task An_enemy_is_heard_once_the_listener_sent_its_icon()
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSignalR();
-        builder.Services.AddSingleton<RoomService>();
-        builder.Services.AddSingleton<ServerStats>();
-        builder.Services.AddSingleton<PresenceService>();
-        await using var app = builder.Build();
-        app.MapHub<ProximityHub>("/proximity");
-        await app.StartAsync();
+        await using var app = await StartServerAsync();
         var url = app.Urls.First();
 
         await using var enemy = new SignalRClient(url);
@@ -176,15 +150,7 @@ public class SignalRClientTests
     [Fact]
     public async Task An_enemy_is_heard_while_the_app_sends_its_icon_and_silent_after_empty_lists()
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSignalR();
-        builder.Services.AddSingleton<RoomService>();
-        builder.Services.AddSingleton<ServerStats>();
-        builder.Services.AddSingleton<PresenceService>();
-        await using var app = builder.Build();
-        app.MapHub<ProximityHub>("/proximity");
-        await app.StartAsync();
+        await using var app = await StartServerAsync();
         var url = app.Urls.First();
 
         await using var enemy = new SignalRClient(url);
@@ -214,6 +180,37 @@ public class SignalRClientTests
         await SendUntil(1f, [(1000f, 1000f), (7300f, 7400f)]);
         var hidden = System.Diagnostics.Stopwatch.StartNew();
         await SendUntil(0f, []);
-        Assert.InRange(hidden.Elapsed.TotalSeconds, 0.8, 1.9); // the 1 s grace, not the 2 s after which a list is stale
+        Assert.InRange(hidden.Elapsed.TotalSeconds, 0.8, 1.9); // the 1 s grace
+    }
+
+    // 1v1 with both trackers lost: only the lists still arrive (#69)
+    [Fact]
+    public async Task A_vanished_enemy_is_cut_even_when_nobody_sends_a_position_any_more()
+    {
+        await using var app = await StartServerAsync();
+        var url = app.Urls.First();
+        await using var enemy = new SignalRClient(url);
+        await using var me    = new SignalRClient(url);
+        var volume = -1f;
+        me.OnVolumesUpdated += v => volume = v.GetValueOrDefault("Enemy");
+        await enemy.ConnectAsync();
+        await me.ConnectAsync();
+        await enemy.JoinGameAsync("ROOM", "Enemy");
+        await enemy.SetChampionAsync("Zed", 0, "CHAOS");
+        await me.JoinGameAsync("ROOM", "Me");
+        await me.SetChampionAsync("Ahri", 0, "ORDER");
+        await me.UpdateVisibleEnemiesAsync([(7400f, 7400f)]);
+        await enemy.UpdatePositionAsync(7400, 7400);
+        await me.UpdatePositionAsync(7400, 7400);
+        for (var i = 0; i < 50 && volume != 1f; i++) await Task.Delay(20);
+        Assert.Equal(1f, volume);
+
+        var hidden = System.Diagnostics.Stopwatch.StartNew();
+        while (volume != 0f && hidden.Elapsed.TotalSeconds < 3)
+        {
+            await me.UpdateVisibleEnemiesAsync([]);
+            await Task.Delay(50);
+        }
+        Assert.InRange(hidden.Elapsed.TotalSeconds, 0.8, 1.9);
     }
 }
