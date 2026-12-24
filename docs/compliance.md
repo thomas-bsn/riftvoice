@@ -110,7 +110,7 @@ Riot asks third-party products to be registered and approved. LoLProxChat is reg
 
 1. Sign in at https://developer.riotgames.com with a Riot account, then **Register Product**, type *Personal* or *Production* as Riot offers.
 2. Paste the description below.
-3. Write the App ID here: **App ID: `TODO`** (status: production application sent on 2026-12-24, waiting for Riot). Product URL: https://thomas-bsn.github.io/riftvoice/, served by GitHub Pages from `docs/` on `main`; keep `docs/riot.txt`, Riot's verification code.
+3. Write the App ID here: **App ID: 929322** (status: production application sent on 2026-12-24, waiting for Riot). Product URL: https://thomas-bsn.github.io/riftvoice/, served by GitHub Pages from `docs/` on `main`; keep `docs/riot.txt`, Riot's verification code.
 4. **Every new feature or change that affects what the app reads, sends or lets players hear must be added to the description and resubmitted**: Riot's [General Policies](https://developer.riotgames.com/policies/general) say "any new features or changes to a product must be audited". Update this page in the same change.
 5. Mention the Korea restriction (above) if the portal asks about regions.
 
