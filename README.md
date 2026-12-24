@@ -8,16 +8,16 @@ Windows only. Free and open source. No account, no Discord: players are known by
 
 ```mermaid
 flowchart LR
-    A["Rift Voice, player A"] -- "position on the map" --> S["Server"]
-    B["Rift Voice, player B"] -- "position on the map" --> S
+    A["Rift Voice, player A"] -- "own position, enemy icons seen" --> S["Server"]
+    B["Rift Voice, player B"] -- "own position, enemy icons seen" --> S
     S -- "volume of each player" --> A
     S -- "volume of each player" --> B
     A <-- "voice, peer to peer" --> B
 ```
 
 1. The app reads Riot's local APIs to know the players of the custom game, and finds your champion on the minimap with color detection and an image classifier, on your PC.
-2. It sends that position to the server, which computes a volume for each pair of players: 100 % up to 900 units, then a fade to silence at 1350 units, about a champion's sight range.
-3. Voices go directly between the players (WebRTC, Opus), and only to those who are in range.
+2. It sends that position to the server, with the positions of the enemy icons your minimap shows. The server computes a volume for each pair of players: 100 % up to 900 units, then a fade to silence at 1350 units, about a champion's sight range. An enemy your minimap does not show is silent.
+3. Voices go directly between the players (WebRTC, Opus), and only to those who can hear them.
 
 It reads no game memory, injects nothing and sends no input to the game: see [docs/compliance.md](docs/compliance.md).
 
@@ -35,7 +35,7 @@ If your position is not found, open **Settings**, click **Recalibrate** next to 
 ## Limits
 
 - Custom games on Windows only. Players in Korea should not use it: Riot restricts apps that use the League client there.
-- A nearby enemy is heard only while your minimap shows an icon where they are: one hidden by fog of war or a brush can still be heard if a visible enemy stands right next to them.
+- A nearby enemy is heard only while your minimap shows an icon where they are: one hidden by fog of war or a brush can still be heard if a visible enemy stands right next to them, or for a few seconds after they disappear. The minimap shows what your whole team sees.
 - The position comes from reading the minimap, so it can be wrong for a while when several icons overlap.
 - Voice is peer to peer: the players in your room can see your IP address.
 

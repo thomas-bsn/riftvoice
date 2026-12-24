@@ -30,8 +30,9 @@
   <h2>How it works</h2>
   <ul>
     <li>Every player runs the app. It joins a voice room only in custom games.</li>
-    <li>The app finds your own champion on the minimap and sends its position to the Rift Voice server.</li>
+    <li>The app finds your own champion on the minimap and sends its position to the Rift Voice server, with the positions of the enemy icons your minimap shows.</li>
     <li>The server computes how loud each player hears the others: full volume up to 900 units, silence from 1350 units.</li>
+    <li>You hear an enemy only while your minimap shows an enemy icon where they are.</li>
     <li>Voices go directly between players, encrypted (WebRTC), through a relay when a network requires it.</li>
   </ul>
 
@@ -45,8 +46,8 @@
   <h2>Privacy</h2>
   <p>The server keeps a 30-day summary of each game: Riot IDs, champions, teams and times. It stores no positions and no audio. Because voice is peer to peer, the players in your room can see your IP address.</p>
 
-  <h2>Known limitation</h2>
-  <p>Hearing depends on distance only, so a nearby enemy hidden by fog of war or a brush can be heard if they talk. The full list is in the <a href="https://github.com/thomas-bsn/riftvoice/blob/main/docs/compliance.md">compliance page</a>.</p>
+  <h2>Known limitations</h2>
+  <p>The minimap shows what your whole team sees, so you can hear a nearby enemy that only a teammate sees. An enemy hidden by fog of war or a brush can still be heard for a few seconds after disappearing, or while a visible enemy stands right next to them. The full list is in the <a href="https://github.com/thomas-bsn/riftvoice/blob/main/docs/compliance.md">compliance page</a>.</p>
 </main>
 <footer>
   <p>Rift Voice is free, has no ads, and is licensed under AGPL-3.0. It is built on <a href="https://github.com/danthi123/LoLProxChat">LoLProxChat</a>.</p>

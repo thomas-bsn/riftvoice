@@ -27,7 +27,9 @@ The port and password come from `LeagueClientUx.exe`'s command line (`--app-port
 
 - Finds League's window with `Process.GetProcessesByName("League of Legends").MainWindowHandle`, else `FindWindow` on its title, and reads its rectangle with `GetWindowRect`.
 - Copies the window's image with `PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT)`, the Win32 call screenshot tools use, then keeps only the minimap square and drops the rest. When the window is not found it falls back to `Graphics.CopyFromScreen` (a `BitBlt` of the screen) on the minimap square only.
-- Finds your champion's icon in that image with color blobs and LoLProxChat's ONNX champion classifier, on your PC. Only the resulting map position (two numbers, in game units) leaves the machine.
+- Finds your champion's icon in that image with color blobs and LoLProxChat's ONNX champion classifier, on your PC.
+- Finds the enemy champion icons the minimap is drawing at that moment by their red ring (`MinimapDetector.FindEnemies`), without working out who is who. The game draws an enemy only while your team sees them. An enemy icon that vanishes right against an ally's is taken to be under it and kept for 3 s at most.
+- Only map positions in game units leave the machine: your own, and those of the enemy icons. No picture does.
 
 **Optional minimap recording** (`Core/Services/CaptureRecorder.cs`), off by default, *Settings > Record the minimap for debugging*: during each game, saves the minimap squares above (about one a second, at most 500 MB) with what the tracker made of them and the Live Client Data state, zipped at game end in `%LocalAppData%\RiftVoice\captures`. At most 2 GB of zips are kept, the oldest go. These files stay on your PC: nothing is uploaded. Players send them by hand to help debug the tracker.
 
@@ -55,11 +57,12 @@ The server (`LoLProximityChat.Server`, SignalR hub `Hubs/ProximityHub.cs`) recei
 - Your **Riot ID**, as soon as the League client is open (`SetRiotId`), so the players of a custom lobby can see who has Rift Voice open (`WhoHasRiftVoice`, at most 50 names per question). Kept in memory while you are connected.
 - The **room code**: the first 8 hex digits of a SHA-256 of the human players' Riot IDs (`Core/Services/GameRoom.cs`), so everyone in the same game lands in the same room without typing anything.
 - Your **position** on the map, your **dead/alive** state, and your **champion, skin and team**.
+- The **positions of the enemy icons your minimap shows** (`UpdateVisibleEnemies`, about 4.5 times a second during a game, at most 10 kept, no names, also while you are dead). The server uses them only to decide which enemies you may hear: they are never sent to another player, shown on the dashboard or written to disk.
 - **WebRTC signaling** (offers, answers, ICE candidates, 16 KB at most each) to relay to another player of your room.
 
 It keeps:
 
-- In memory, per room: the players, their last position (unused after 5 s), and the last 500 events and 500 computed volume lines (with distances) for the admin dashboard. Distances never go to the clients. Gone when the room closes.
+- In memory, per room: the players, their last position (unused after 5 s), the last list of enemy icons each one sent (unused after 2 s), and the last 500 events and 500 computed volume lines (with distances) for the admin dashboard. Distances never go to the clients. Gone when the room closes.
 - On disk, in the `/data` volume (`Services/HistoryStore.cs`, SQLite `riftvoice.db`): a summary of each game, **kept 30 days**: room code, start and end time, why it ended, and for each player their Riot ID, champion and team. No position, no voice, no log.
 - The admin dashboard's session keys (`/data/keys`).
 - The server's log: joins and leaves, by Riot ID and room.
@@ -74,11 +77,13 @@ The server computes a volume for every pair of players in a room from their posi
 - then a quadratic fade to **silence at 1350 units**, about a champion's sight range;
 - the same for allies and enemies.
 
+**Fog of war** (#69, protocol 6; `RoomService.MuteReason`): on top of the distance, you hear an enemy only while your own minimap shows an enemy icon within 640 units (about one icon's radius) of the position that enemy's app sends. Once no icon matches any more, the voice is cut after 1 s, so that one missed image does not chop it. When the server has no list from you, or one more than 2 s old, you hear no enemy at all. A player whose team is not known yet counts as an enemy. A hidden enemy's app is told you do not hear it, so it sends you nothing. The rule does not apply to the test room `TEST`.
+
 A player whose position is more than 5 s old (`StalePosition`), or who has none, is heard by nobody and hears nobody. The tracker itself stops sending 2 s after it last saw your icon (`MinimapTracker.LostAfter`): a lost tracker makes you silent rather than leaving you audible where you no longer are.
 
-**While dead**: the living never hear the dead. A dead player hears the players near their last position, for as long as the server still has a fresh position for them (5 s after the tracker last saw the icon).
+**While dead**: the living never hear the dead. A dead player does not hear living enemies. They hear their allies and the other dead players near their last position, for as long as the server still has a fresh position for them (5 s after the tracker last saw the icon).
 
-The volume does not say where a player is, only that they are within 1350 units. The cards on the app's screen show who you hear talking (`VoiceSession.cs`), so you do learn *which* player it is.
+The volume does not say where a player is, only that they are within 1350 units (and, for an enemy, on your minimap). The cards on the app's screen show who you hear talking (`VoiceSession.cs`), so you do learn *which* player it is.
 
 ## Voice: peer to peer, with a TURN relay
 
@@ -90,11 +95,16 @@ When two players cannot reach each other directly (strict NAT), the voice goes t
 
 Measured against Riot's League policy, which rules out using "information not present in the game client" for an edge, and any "game-session-specific information that would be previously unknown to the player" ([League developer docs](https://developer.riotgames.com/docs/lol)):
 
-- **Fog of war is not respected.** Hearing is decided by distance alone. An enemy in a brush, behind a wall or in the fog, within 1350 units, is heard if they talk. This is the same gap as LoLProxChat's proximity mode. LoLProxChat's answer is its Camera mode (an enemy is heard only while their icon is drawn on your own minimap, which the game draws only for enemies your team sees); Rift Voice does not have it yet. Note that the minimap shows what your *team* sees, not only you, so even that check would let you hear an enemy that only a teammate sees.
-- **While dead**, hearing the players near your last position is information a dead player's screen does not give.
+- ~~**Fog of war is not respected.**~~ Fixed (#69, protocol 6): an enemy in a brush, behind a wall or in the fog is no longer heard, see [The proximity audio](#the-proximity-audio). What remains:
+  - The minimap shows what your *team* sees, not only you: an enemy that only a teammate sees can be heard within 1350 units.
+  - The icons are matched by position, not by name: a hidden enemy within 640 units of a visible one can be heard.
+  - An enemy can be heard for up to 1 s after their icon vanishes, and up to 4 s when it vanishes right against an ally's icon, because the app cannot tell "under that icon" from "stepped into a brush there".
+  - The app reads a picture: something red and icon-shaped can be taken for an enemy icon.
+  - The list comes from the listener's app: a modified client can send false icons (see "Positions come from the client" below).
+- ~~**While dead**, living enemies near your last position were heard.~~ Fixed (#69): a dead player hears no living enemy. What remains: your death is read from the Live Client Data API once a second, so an enemy your minimap shows can be heard for about a second more; and you still hear allies and dead players near where you died, for a few seconds.
 - ~~**Every voice reaches every app in the room.**~~ Fixed (#63, protocol 5): the server tells each speaker's app who hears it, and out-of-range players receive nothing. Within range, the volume is still applied by the listener's app, so a modified client can play a voice it does receive at full volume.
-- **Positions come from the client.** The server computes who hears whom from the positions the apps send, and trusts them. A modified client can send a false position to be within range of someone and receive their voice. The server checks nothing against the game, which it cannot see.
-- **The volume is a side channel.** The server sends each listener a continuous volume per player, enemies included: a modified client learns that an enemy is within 1350 units, and between 900 and 1350 units it can work out the distance from the value. LoLProxChat documents the same channel in its `threat-model.md`.
+- **Positions come from the client.** The server computes who hears whom from the positions and enemy icons the apps send, and trusts them. A modified client can send a false position, and false enemy icons, to be within range of someone and receive their voice. The server checks nothing against the game, which it cannot see.
+- **The volume is a side channel.** The server sends each listener a continuous volume per player, enemies included: a modified client learns that an enemy its minimap shows is within 1350 units, and between 900 and 1350 units it can work out the distance from the value. LoLProxChat documents the same channel in its `threat-model.md`.
 - **Not limited to custom games.** *Fixed (#64).* The room was joined from the Live Client Data API alone, for any game in which other players ran the app. Now `GameSessionViewModel.OnStateAsync` joins only if the League client's `GET /lol-gameflow/v1/session` says `gameData.isCustomGame` is true (`LcuLobby.IsCustomGame`); client unreachable or answer unreadable = no room. The test mode (Debug builds, room `TEST`) does not go through the Live API.
 
 These two fixes go further than the reference: LoLProxChat (commit `f78993a`, 2026-12-15) sends its voice to every peer of the room (`src/services/peer-connection.ts`, `addLocalStream` adds the mic track to each connection, and the listener's side applies the volume), and only checks the gameflow phase (`src-tauri/src/lcu.rs`, `fetch_gameflow_phase` on `/lol-gameflow/v1/gameflow-phase`), not whether the game is a custom game.
@@ -118,11 +128,11 @@ Description to paste:
 
 > Rift Voice is a free, open-source (AGPL-3.0) proximity voice chat for League of Legends custom games, for Windows: players hear each other louder the closer their champions are on the map. Source: https://github.com/thomas-bsn/riftvoice. It is built on LoLProxChat (App ID 809090) and uses its champion classifier.
 >
-> How it works: the app reads the League Client API (GET /lol-summoner/v1/current-summoner, /lol-lobby/v2/lobby, /lol-summoner/v2/summoners/puuid/{puuid}, /lol-gameflow/v1/session) for your Riot ID, the custom lobby's players and whether the game is a custom game, and the Live Client Data API (GET /liveclientdata/activeplayer, /playerlist, /gamestats) for the players of the game. It finds your champion on the minimap by capturing the minimap region of the game window with the standard Win32 PrintWindow call (screen BitBlt as fallback) and an on-device image classifier. Only the resulting map position, your Riot ID, champion, team and dead/alive state are sent to the Rift Voice server, which computes a volume per pair of players: full up to 900 units, fading to silence at 1350 units (about sight range), the same for allies and enemies; the dead are not heard by the living. Voice goes peer to peer between players over WebRTC (encrypted), through a TURN relay when needed. The server keeps a 30-day summary of each game (Riot IDs, champions, teams, times), no positions and no audio. Push-to-talk uses a low-level keyboard/mouse hook that only observes keys and passes them all on.
+> How it works: the app reads the League Client API (GET /lol-summoner/v1/current-summoner, /lol-lobby/v2/lobby, /lol-summoner/v2/summoners/puuid/{puuid}, /lol-gameflow/v1/session) for your Riot ID, the custom lobby's players and whether the game is a custom game, and the Live Client Data API (GET /liveclientdata/activeplayer, /playerlist, /gamestats) for the players of the game. It finds your champion on the minimap by capturing the minimap region of the game window with the standard Win32 PrintWindow call (screen BitBlt as fallback) and an on-device image classifier. On the same image it finds the enemy champion icons the minimap is currently showing, by their red ring, without identifying them. Your map position, the map positions of those visible enemy icons, your Riot ID, champion, skin, team and dead/alive state are sent to the Rift Voice server, which computes a volume per pair of players: full up to 900 units, fading to silence at 1350 units (about sight range), the same for allies and enemies. An enemy is heard only while the listener's own minimap shows an enemy icon at that enemy's position, so an enemy hidden by fog of war or a brush is not heard, within the limits below; the enemy icon positions are used for this check only, are never sent to other players and are not stored. The dead are not heard by the living, and do not hear living enemies. Voice goes peer to peer between players over WebRTC (encrypted), through a TURN relay when needed. The server keeps a 30-day summary of each game (Riot IDs, champions, teams, times), no positions and no audio. Push-to-talk uses a low-level keyboard/mouse hook that only observes keys and passes them all on.
 >
 > It does not read game memory, inject into or hook the game, intercept network traffic, automate anything or send any input to the game, and shows no timers or enemy information. It is free with no ads.
 >
-> Known limits, stated plainly: hearing is by distance only, so a nearby enemy hidden by fog of war or a brush can be heard if they talk; a dead player hears players near where they died for a few seconds; the app joins a room only in custom games, but does not block itself in Korea. We will change any of these if Riot asks, and update this description with every new feature.
+> Known limits, stated plainly: the minimap shows what the whole team sees, so an enemy seen only by a teammate can be heard when near; a hidden enemy within 640 units of a visible one can be heard; an enemy can be heard for up to 1 second after their icon disappears, or up to 4 seconds when it disappears against an ally's icon; a dead player hears allies and dead players near where they died for a few seconds; the server trusts what the apps send, so a modified app could send false positions; the app joins a room only in custom games, but does not block itself in Korea. We will change any of these if Riot asks, and update this description with every new feature.
 
 ## References
 
