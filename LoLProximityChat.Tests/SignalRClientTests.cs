@@ -157,7 +157,7 @@ public class SignalRClientTests
         await using var me    = new SignalRClient(url);
         var volume = -1f;
         me.OnVolumesUpdated += v => volume = v.GetValueOrDefault("Enemy");
-        await me.UpdateVisibleEnemiesAsync([(7300f, 7400f)]); // not connected yet: nothing sent, no error
+        Assert.False(await me.UpdateVisibleEnemiesAsync([(7300f, 7400f)])); // not connected yet: nothing sent, no error
         await enemy.ConnectAsync();
         await me.ConnectAsync();
         await enemy.JoinGameAsync("ROOM", "Enemy");
@@ -171,7 +171,7 @@ public class SignalRClientTests
             while (volume != expected && DateTime.UtcNow < end)
             {
                 await enemy.UpdatePositionAsync(7400, 7400);
-                await me.UpdateVisibleEnemiesAsync(icons);
+                Assert.True(await me.UpdateVisibleEnemiesAsync(icons));
                 await me.UpdatePositionAsync(7400, 7400);
                 await Task.Delay(50);
             }

@@ -101,11 +101,13 @@ namespace LoLProximityChat.Core.Services
             await _connection.InvokeAsync("UpdatePosition", x, y);
         }
 
-        // The enemy icons our minimap shows, in game units, empty included: the server lets us hear no other enemy (#69)
-        public async Task UpdateVisibleEnemiesAsync(IEnumerable<(float x, float y)> icons)
+        // The enemy icons our minimap shows, in game units, empty included: the server lets us hear no other enemy (#69).
+        // SendAsync: no answer to wait for, and calls still arrive in order. false: not connected, nothing sent
+        public async Task<bool> UpdateVisibleEnemiesAsync(IEnumerable<(float x, float y)> icons)
         {
-            if (_connection is null || _connection.State != HubConnectionState.Connected) return;
-            await _connection.InvokeAsync("UpdateVisibleEnemies", icons.Select(p => new { p.x, p.y }).ToList());
+            if (_connection is null || _connection.State != HubConnectionState.Connected) return false;
+            await _connection.SendAsync("UpdateVisibleEnemies", icons.Select(p => new { p.x, p.y }).ToList());
+            return true;
         }
 
         public async Task SetDeadAsync(bool dead)

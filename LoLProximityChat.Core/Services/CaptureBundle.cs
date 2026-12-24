@@ -6,17 +6,16 @@ using LoLProximityChat.Core.Models;
 namespace LoLProximityChat.Core.Services
 {
     // One saved minimap frame: what the tracker saw, what it made of it, and what the live API said then.
-    // Pixel = icon centre in region pixels; GamePos = the position sent (null = nothing sent); Scores = classifier, "cx,cy" -> 0..1;
-    // Enemies = the enemy icons sent, [x, y] in game units (null = nothing sent; captures from before #71 have no such field).
+    // Pixel = icon centre in region pixels; GamePos = the position sent (null = nothing sent); Scores = classifier, "cx,cy" -> 0..1.
     public record CaptureSample(
         string File, DateTime Utc, double GameTime,
         int RegionX, int RegionY, int RegionSize,
         string State, float[]? Pixel, float[]? GamePos, Dictionary<string, float> Scores, string Debug,
-        string Champion, string RawChampion, int Skin, string Team, bool Dead, List<float[]>? Enemies);
+        string Champion, string RawChampion, int Skin, string Team, bool Dead);
 
     // The Windows-free half of CaptureRecorder (#50, #39, #52). Layout ported from LoLProxChat's per-game
     // debug bundle (src/services/debug-bundle.ts, commit f78993a): minimap/<elapsed>_<tag>.png plus lolproxchat.log,
-    // so its scripts/make-game-fixtures.py reads our zips as they are. samples.jsonl and roster.json are ours.
+    // so its scripts/make-game-fixtures.py reads our zips as they are. samples.jsonl, enemies.jsonl and roster.json are ours.
     public static class CaptureBundle
     {
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -49,6 +48,10 @@ namespace LoLProximityChat.Core.Services
         }
 
         public static string SampleLine(CaptureSample s) => JsonSerializer.Serialize(s, Json);
+
+        // enemies.jsonl: the enemy icons of every tracker pass, [x, y] in game units, to measure voices cut by mistake (#72)
+        public static string EnemiesLine(DateTime utc, double gameTime, bool sent, IEnumerable<(float x, float y)> icons) =>
+            JsonSerializer.Serialize(new { utc, gameTime, sent, enemies = icons.Select(e => new[] { e.x, e.y }) }, Json);
 
         // Players leave recording on: past maxBytes of games in the folder, deletes the oldest. The newest always stays.
         // A game is a zip, or a folder left unzipped by a crash mid-game; `recording` (the game in progress) is never touched.

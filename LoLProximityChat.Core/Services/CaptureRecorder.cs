@@ -19,7 +19,7 @@ namespace LoLProximityChat.Core.Services
 
         private readonly MinimapTracker _tracker;
         private readonly CaptureBudget _budget = new(Every, MaxBytes);
-        private readonly StreamWriter _samples, _log;
+        private readonly StreamWriter _samples, _enemies, _log;
         private readonly object _lock = new(); // the tracker thread saves, the UI thread updates the state and finishes
         private GameState _state;
         private DateTime _stateAt = DateTime.UtcNow;
@@ -35,6 +35,7 @@ namespace LoLProximityChat.Core.Services
             Folder = Path.Combine(Root, CaptureBundle.FolderName(room, DateTime.Now));
             Directory.CreateDirectory(Path.Combine(Folder, "minimap"));
             _samples = new StreamWriter(Path.Combine(Folder, "samples.jsonl")) { AutoFlush = true };
+            _enemies = new StreamWriter(Path.Combine(Folder, "enemies.jsonl")) { AutoFlush = true };
             _log = new StreamWriter(Path.Combine(Folder, "lolproxchat.log")) { AutoFlush = true };
             File.WriteAllText(Path.Combine(Folder, "roster.json"), JsonSerializer.Serialize(state.Players));
             Log($"Room {room}, region {tracker.Region}, a frame every {Every.TotalSeconds} s, at most {MaxBytes >> 20} MB");
@@ -67,7 +68,7 @@ namespace LoLProximityChat.Core.Services
                         return;
                     }
 
-                    var gameTime = _state.GameTime + (now - _stateAt).TotalSeconds; // polled once a second: moved on since
+                    var gameTime = GameTimeAt(now);
                     var file = $"minimap/{CaptureBundle.ElapsedTag(gameTime)}_{(changed ? state.ToString().ToLowerInvariant() : "periodic")}.png";
                     var path = Path.Combine(Folder, file);
                     bmp.Save(path, ImageFormat.Png);
@@ -78,18 +79,38 @@ namespace LoLProximityChat.Core.Services
                         file, now, Math.Round(gameTime, 1), region.X, region.Y, region.Size,
                         state.ToString(), _tracker.LastPixel is { } px ? [px.x, px.y] : null, pos is { } p ? [p.x, p.y] : null,
                         _tracker.Scores, _tracker.Debug,
-                        me?.ChampionName ?? "", me?.RawChampionName ?? "", me?.SkinId ?? 0, me?.Team ?? "", me?.IsDead ?? false,
-                        _tracker.Enemies?.Select(e => new[] { e.x, e.y }).ToList()));
+                        me?.ChampionName ?? "", me?.RawChampionName ?? "", me?.SkinId ?? 0, me?.Team ?? "", me?.IsDead ?? false));
                     _samples.WriteLine(line);
                     _budget.Add(new FileInfo(path).Length + line.Length);
                 }
-                catch (Exception e)
-                {
-                    _failed = true; // likely the disk: stop rather than fail every tick
-                    Console.WriteLine($"[Capture] stopped: {e.Message}");
-                    try { Log($"stopped: {e}"); } catch { }
-                }
+                catch (Exception e) { Fail(e); }
             }
+        }
+
+        // Every tracker pass that read the minimap, once its list was sent or not. Never throws either.
+        public void OnEnemies(DateTime utc, IReadOnlyList<(float x, float y)> icons, bool sent)
+        {
+            lock (_lock)
+            {
+                if (_closed || _failed || _budget.Full) return;
+                try
+                {
+                    var line = CaptureBundle.EnemiesLine(utc, Math.Round(GameTimeAt(utc), 1), sent, icons);
+                    _enemies.WriteLine(line);
+                    _budget.Add(line.Length);
+                }
+                catch (Exception e) { Fail(e); }
+            }
+        }
+
+        // The live API is polled once a second: the game moved on since
+        private double GameTimeAt(DateTime utc) => _state.GameTime + (utc - _stateAt).TotalSeconds;
+
+        private void Fail(Exception e)
+        {
+            _failed = true; // likely the disk: stop rather than fail every tick
+            Console.WriteLine($"[Capture] stopped: {e.Message}");
+            try { Log($"stopped: {e}"); } catch { }
         }
 
         private void Log(string line) => _log.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {line}");
@@ -104,6 +125,7 @@ namespace LoLProximityChat.Core.Services
                 if (_tracker.FrameCaptured == OnFrame) _tracker.FrameCaptured = null;
                 Log($"Game over, {_budget.Bytes >> 20} MB saved");
                 _samples.Dispose();
+                _enemies.Dispose();
                 _log.Dispose();
             }
             var zip = Folder + ".zip";

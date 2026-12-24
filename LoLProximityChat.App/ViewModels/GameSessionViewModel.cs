@@ -140,8 +140,12 @@ namespace LoLProximityChat.App.ViewModels
         }
 
         // Tracker loop thread
-        private Task SendEnemiesAsync(List<(float x, float y)> icons) =>
-            _currentGameId != "" ? _signalR.UpdateVisibleEnemiesAsync(icons) : Task.CompletedTask;
+        private async Task SendEnemiesAsync(List<(float x, float y)> icons)
+        {
+            var (at, recorder, sent) = (DateTime.UtcNow, _recorder, false);
+            try { sent = _currentGameId != "" && await _signalR.UpdateVisibleEnemiesAsync(icons); }
+            finally { recorder?.OnEnemies(at, icons, sent); }
+        }
 
         private void AddRoomPlayer(string name)
         {

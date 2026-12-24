@@ -1,21 +1,23 @@
 ﻿namespace LoLProximityChat.Core.Services
 {
+    // What one pass over the minimap gives: our position (null = unknown) and the enemy icons it shows (null = not captured)
+    public sealed record TrackerPass((float x, float y)? Position, List<(float x, float y)>? Enemies);
+
     // Runs the minimap tracker off the UI thread at ~4.5 Hz, independent of the 1 Hz Live API poll.
-    // One tick at a time: the next one starts only once the enemy icons and the position have been sent.
+    // One tick at a time: the next one starts only once the position has been sent.
     public sealed class TrackerLoop
     {
         public const int DefaultIntervalMs = 220;
         private const int MaxBackoffMs = 2000;
 
-        private readonly Func<((float x, float y)? Position, List<(float x, float y)>? Enemies)> _tick;
+        private readonly Func<TrackerPass> _tick;
         private readonly Func<float, float, Task> _onPosition;
         private readonly Func<List<(float x, float y)>, Task> _onEnemies;
         private readonly int _intervalMs;
         private CancellationTokenSource? _cts;
         private Task _run = Task.CompletedTask;
 
-        // tick: our position (null = unknown) and the enemy icons on the minimap (null = not captured, nothing to send)
-        public TrackerLoop(Func<((float x, float y)? Position, List<(float x, float y)>? Enemies)> tick, Func<float, float, Task> onPosition,
+        public TrackerLoop(Func<TrackerPass> tick, Func<float, float, Task> onPosition,
                            Func<List<(float x, float y)>, Task> onEnemies, int intervalMs = DefaultIntervalMs)
         {
             _tick = tick;
@@ -43,23 +45,27 @@
             cts.Dispose();
         }
 
+        private bool _enemiesFailed;
+        private async Task SendEnemiesAsync(List<(float x, float y)> enemies)
+        {
+            try { await _onEnemies(enemies); _enemiesFailed = false; }
+            catch (Exception e)
+            {
+                if (!_enemiesFailed) Console.WriteLine($"[Tracker] enemy icons not sent: {e.Message}");
+                _enemiesFailed = true;
+            }
+        }
+
         private async Task RunAsync(CancellationToken ct)
         {
             int failures = 0;
-            bool enemiesFailed = false;
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
                     var (position, enemies) = _tick();
-                    // before the position, on which the server computes the volumes; a failure must not hold it back
-                    if (enemies != null)
-                        try { await _onEnemies(enemies); enemiesFailed = false; }
-                        catch (Exception e)
-                        {
-                            if (!enemiesFailed) Console.WriteLine($"[Tracker] enemy icons not sent: {e.Message}");
-                            enemiesFailed = true;
-                        }
+                    // before the position, on which the server computes the volumes, but the position never waits for it
+                    if (enemies != null) _ = SendEnemiesAsync(enemies);
                     if (position is { } p) await _onPosition(p.x, p.y);
                     failures = 0;
                 }
