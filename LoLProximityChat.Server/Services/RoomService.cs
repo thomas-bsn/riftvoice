@@ -12,12 +12,18 @@
         public const string TestRoom = "TEST"; // the test mode's shared room (LoLProximityChat.Core TestMode.Room)
         public const int LogCapacity = 500; // per queue: events, and volume lines
 
+        // Game units, the same frame as UpdatePosition
+        public record MapPoint(float X, float Y);
+
         private class Player
         {
             public required string ConnectionId;
             public required DateTimeOffset Joined;
             public (float x, float y)? Position; // null tant que le client n'en a pas envoyé
             public DateTimeOffset PositionAt;
+            public List<MapPoint> EnemyIcons = new(); // what its minimap shows, without saying who is who
+            public DateTimeOffset EnemyIconsAt; // default: never received
+            public readonly Dictionary<string, DateTimeOffset> LastSeen = new(); // enemy → last time an icon matched it
             public bool Dead; // a dead player is heard only by the dead
             public string Champion = ""; // Data Dragon key, e.g. "Zed"
             public int Skin;
@@ -144,6 +150,19 @@
             }
         }
 
+        // The enemy icons on this player's minimap; an empty list says it sees nobody
+        public void UpdateVisibleEnemies(string connectionId, List<MapPoint>? icons)
+        {
+            // untrusted input: 5 enemies and some false detections fit in 10
+            icons = (icons ?? new()).Take(MaxIcons).Where(i => i is not null && float.IsFinite(i.X) && float.IsFinite(i.Y)).ToList();
+            lock (_lock)
+            {
+                if (!_connections.TryGetValue(connectionId, out var key)) return;
+                var player = _rooms[key.gameId].Players[key.playerName];
+                (player.EnemyIcons, player.EnemyIconsAt) = (icons, _time.GetUtcNow());
+            }
+        }
+
         // retourne la room du joueur de cette connexion, ou null s'il n'a pas rejoint
         public string? SetDead(string connectionId, bool dead)
         {
@@ -179,7 +198,8 @@
         public Dictionary<string, (string connectionId, Dictionary<string, float> volumes)> ComputeVolumes(string gameId,
             out Dictionary<string, (string connectionId, List<string> listeners)> listeners)
         {
-            Dictionary<string, (string connectionId, (float x, float y) pos, bool dead)> positioned;
+            Dictionary<string, (string connectionId, (float x, float y) pos)> positioned;
+            Dictionary<(string listener, string speaker), string?> muted;
             List<string> unpositioned;
             Dictionary<string, string> everyone;
             listeners = new();
@@ -188,15 +208,18 @@
             {
                 if (!_rooms.TryGetValue(gameId, out var room)) return new();
                 // un joueur sans position reçue, ou dont la position est périmée, n'est pas auditeur, et les autres l'entendent à 0
-                var fresh    = _time.GetUtcNow() - StalePosition;
-                positioned   = room.Players.Where(p => p.Value.Position.HasValue && p.Value.PositionAt >= fresh)
-                                   .ToDictionary(p => p.Key, p => (p.Value.ConnectionId, p.Value.Position!.Value, p.Value.Dead));
+                var now      = _time.GetUtcNow();
+                var fresh    = room.Players.Where(p => p.Value.Position.HasValue && p.Value.PositionAt >= now - StalePosition).ToList();
+                positioned   = fresh.ToDictionary(p => p.Key, p => (p.Value.ConnectionId, p.Value.Position!.Value));
+                muted        = (from l in fresh from s in fresh where l.Key != s.Key
+                                select (pair: (l.Key, s.Key), reason: MuteReason(gameId, l.Value, s.Key, s.Value, now)))
+                               .ToDictionary(m => m.pair, m => m.reason);
                 unpositioned = room.Players.Keys.Where(k => !positioned.ContainsKey(k)).ToList();
                 everyone     = room.Players.ToDictionary(p => p.Key, p => p.Value.ConnectionId);
             }
 
             var result = new Dictionary<string, (string connectionId, Dictionary<string, float> volumes)>();
-            var computed = new List<(string listener, string speaker, float distance, float volume, bool deadMuted)>();
+            var computed = new List<(string listener, string speaker, float distance, float volume, string? muteReason)>();
 
             foreach (var listener in positioned)
             {
@@ -204,11 +227,10 @@
                 foreach (var speaker in positioned)
                 {
                     if (speaker.Key == listener.Key) continue;
-                    // the dead hear everyone nearby, the living don't hear the dead
-                    var deadMuted = speaker.Value.dead && !listener.Value.dead;
+                    var muteReason = muted[(listener.Key, speaker.Key)];
                     var distance = Distance(listener.Value.pos, speaker.Value.pos);
-                    volumes[speaker.Key] = deadMuted ? 0f : CalculateVolume(distance);
-                    computed.Add((listener.Key, speaker.Key, distance, volumes[speaker.Key], deadMuted));
+                    volumes[speaker.Key] = muteReason != null ? 0f : CalculateVolume(distance);
+                    computed.Add((listener.Key, speaker.Key, distance, volumes[speaker.Key], muteReason));
                 }
                 foreach (var speaker in unpositioned)
                     volumes[speaker] = 0f;
@@ -223,21 +245,34 @@
             return result;
         }
 
+        // Why the listener can't hear the speaker at any distance, shown in /admin's log. null: the distance decides
+        private static string? MuteReason(string gameId, Player listener, string speakerName, Player speaker, DateTimeOffset now)
+        {
+            if (speaker.Dead && !listener.Dead) return "speaker dead";
+            var allies = listener.Team != "" && listener.Team == speaker.Team; // unknown team: treated as an enemy
+            if (allies || speaker.Dead || gameId == TestRoom) return null;
+            if (listener.Dead) return "listener dead"; // the living enemies around a dead player are not on its screen
+            if (now - listener.EnemyIconsAt > StaleIcons) return "no recent enemy icons from the listener";
+            var at = speaker.Position!.Value;
+            if (listener.EnemyIcons.Any(i => Distance((i.X, i.Y), at) <= VisibleRadius)) listener.LastSeen[speakerName] = now;
+            return listener.LastSeen.TryGetValue(speakerName, out var seen) && now - seen <= VisibleGrace ? null : "not on the listener's minimap";
+        }
+
         // Admin only: distances are a radar, they never go to the clients
-        private void LogVolumes(string gameId, List<(string listener, string speaker, float distance, float volume, bool deadMuted)> computed)
+        private void LogVolumes(string gameId, List<(string listener, string speaker, float distance, float volume, string? muteReason)> computed)
         {
             if (computed.Count == 0) return;
             lock (_lock)
             {
                 if (!_rooms.TryGetValue(gameId, out var room)) return;
                 var now = _time.GetUtcNow();
-                foreach (var (listener, speaker, distance, volume, deadMuted) in computed)
+                foreach (var (listener, speaker, distance, volume, muteReason) in computed)
                 {
                     // at most one line per pair and per second: positions arrive ~4 times a second
                     if (room.LastVolumeLog.TryGetValue((listener, speaker), out var last) && now - last < TimeSpan.FromSeconds(1)) continue;
                     room.LastVolumeLog[(listener, speaker)] = now;
                     AppendLocked(room, "VOLUME", $"{listener} hears {speaker}: {distance:F0} units → " +
-                        (deadMuted ? "0 % (speaker dead)" : $"{MathF.Round(volume * 100):F0} %"));
+                        (muteReason != null ? $"0 % ({muteReason})" : $"{MathF.Round(volume * 100):F0} %"));
                 }
             }
         }
@@ -280,6 +315,17 @@
         // Adapted from LoLProxChat, server/src/volumes.ts STALE_POSITION_MS (commit 3d6c76b): a tracker that lost its
         // icon stops sending, and an old position would keep its player audible where they no longer are (#54).
         public static readonly TimeSpan StalePosition = TimeSpan.FromSeconds(5);
+
+        // How far an enemy icon may be from the position that enemy sends and still be them: about one minimap icon.
+        // Provisional, until measured in real games (#72).
+        public const float VisibleRadius = 640f;
+        public const int MaxIcons = 10;
+
+        // An enemy stays heard this long after its icon vanishes, so that one missed image does not chop the voice
+        public static readonly TimeSpan VisibleGrace = TimeSpan.FromSeconds(1);
+
+        // The app sends its list ~4 times a second: past this age it no longer sees the minimap, so no enemy is heard
+        public static readonly TimeSpan StaleIcons = TimeSpan.FromSeconds(2);
 
         // Adapted from LoLProxChat, server/src/volumes.ts (commit 3d6c76b, 2026-10-17): 100 % up to a ranged trade in
         // lane, then a quadratic fade to silence at a champion's sight range, the same for allies and enemies.

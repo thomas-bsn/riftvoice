@@ -65,6 +65,7 @@ public class VoiceSessionTests : IAsyncLifetime
         await signalR.ConnectAsync();
         voice.Join(name);
         await signalR.JoinGameAsync("ROOM", name);
+        await signalR.SetChampionAsync("Zed", 0, "ORDER"); // allies: no fog of war between them
         await Move(signalR, x);
         return (signalR, voice);
     }
