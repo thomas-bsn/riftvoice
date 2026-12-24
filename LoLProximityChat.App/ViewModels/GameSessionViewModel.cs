@@ -81,7 +81,7 @@ namespace LoLProximityChat.App.ViewModels
                 _config.MinimapY,
                 _config.MinimapSize
             );
-            _trackerLoop = new TrackerLoop(_tracker.Tick, SendPositionAsync);
+            _trackerLoop = new TrackerLoop(_tracker.Tick, SendPositionAsync, SendEnemiesAsync);
 
             _voice = new VoiceSession(_signalR); // applies VolumesUpdated to each incoming voice
             _voice.TalkingChanged += (_, _) => Dispatcher.UIThread.Post(() => TalkingChanged?.Invoke());
@@ -138,6 +138,10 @@ namespace LoLProximityChat.App.ViewModels
             if (_currentGameId != "")
                 await _signalR.UpdatePositionAsync(x, y);
         }
+
+        // Tracker loop thread
+        private Task SendEnemiesAsync(List<(float x, float y)> icons) =>
+            _currentGameId != "" ? _signalR.UpdateVisibleEnemiesAsync(icons) : Task.CompletedTask;
 
         private void AddRoomPlayer(string name)
         {

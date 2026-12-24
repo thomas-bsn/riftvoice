@@ -15,7 +15,7 @@ public class TrackerLoopTests
                 maxRunning = Math.Max(maxRunning, Interlocked.Increment(ref running));
                 Thread.Sleep(2);
                 Interlocked.Decrement(ref running);
-                return (100f, 200f);
+                return ((100f, 200f), null);
             },
             async (x, y) =>
             {
@@ -23,6 +23,7 @@ public class TrackerLoopTests
                 await Task.Delay(2); // a slow server send must not let the next tick start
                 if (++sent == 10) tenSent.TrySetResult();
             },
+            _ => Task.CompletedTask,
             intervalMs: 1);
 
         loop.Start();
@@ -39,8 +40,9 @@ public class TrackerLoopTests
         int ticks = 0;
         var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var loop = new TrackerLoop(
-            () => ++ticks <= 3 ? throw new InvalidOperationException("window gone") : (1f, 1f),
+            () => ++ticks <= 3 ? throw new InvalidOperationException("window gone") : ((1f, 1f), null),
             (_, _) => { recovered.TrySetResult(); return Task.CompletedTask; },
+            _ => Task.CompletedTask,
             intervalMs: 1);
 
         loop.Start();
@@ -52,7 +54,7 @@ public class TrackerLoopTests
     public async Task No_tick_runs_once_stopped()
     {
         int ticks = 0;
-        var loop = new TrackerLoop(() => { Interlocked.Increment(ref ticks); return null; }, (_, _) => Task.CompletedTask, intervalMs: 1);
+        var loop = new TrackerLoop(() => { Interlocked.Increment(ref ticks); return (null, null); }, (_, _) => Task.CompletedTask, _ => Task.CompletedTask, intervalMs: 1);
 
         loop.Start();
         await Task.Delay(20);
@@ -63,4 +65,36 @@ public class TrackerLoopTests
         Assert.True(after > 0);
         Assert.Equal(after, ticks);
     }
+
+    // Runs the loop over these ticks and returns what went out, in order
+    private static async Task<List<string>> Run(((float x, float y)?, List<(float x, float y)>?)[] ticks, bool enemiesFail = false)
+    {
+        var sent = new List<string>();
+        int i = 0;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loop = new TrackerLoop(
+            () => { if (i < ticks.Length) return ticks[i++]; done.TrySetResult(); return (null, null); },
+            (x, y) => { sent.Add($"position {x},{y}"); return Task.CompletedTask; },
+            icons => { sent.Add($"enemies {icons.Count}"); return enemiesFail ? throw new IOException("connection lost") : Task.CompletedTask; },
+            intervalMs: 1);
+        loop.Start();
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await loop.StopAsync();
+        return sent;
+    }
+
+    // Our icon lost or dead: no position (#71)
+    [Fact]
+    public async Task Enemy_icons_go_out_without_a_position_even_when_there_are_none()
+        => Assert.Equal(["enemies 1", "enemies 0"], await Run([(null, [(1f, 2f)]), (null, [])]));
+
+    [Fact]
+    public async Task No_enemy_list_goes_out_when_the_minimap_was_not_captured()
+        => Assert.Equal(["position 1,2"], await Run([((1f, 2f), null)]));
+
+    // The list first: the server computes the volumes when the position arrives
+    [Fact]
+    public async Task A_failed_enemy_list_does_not_hold_back_our_position()
+        => Assert.Equal(["enemies 0", "position 1,2", "enemies 0", "position 3,4"],
+            await Run([((1f, 2f), []), ((3f, 4f), [])], enemiesFail: true));
 }

@@ -171,4 +171,49 @@ public class SignalRClientTests
 
         Assert.Equal(1f, await heard.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
+
+    // App and server together: what TrackerLoop sends, through the real hub (#71)
+    [Fact]
+    public async Task An_enemy_is_heard_while_the_app_sends_its_icon_and_silent_after_empty_lists()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSignalR();
+        builder.Services.AddSingleton<RoomService>();
+        builder.Services.AddSingleton<ServerStats>();
+        builder.Services.AddSingleton<PresenceService>();
+        await using var app = builder.Build();
+        app.MapHub<ProximityHub>("/proximity");
+        await app.StartAsync();
+        var url = app.Urls.First();
+
+        await using var enemy = new SignalRClient(url);
+        await using var me    = new SignalRClient(url);
+        var volume = -1f;
+        me.OnVolumesUpdated += v => volume = v.GetValueOrDefault("Enemy");
+        await me.UpdateVisibleEnemiesAsync([(7300f, 7400f)]); // not connected yet: nothing sent, no error
+        await enemy.ConnectAsync();
+        await me.ConnectAsync();
+        await enemy.JoinGameAsync("ROOM", "Enemy");
+        await enemy.SetChampionAsync("Zed", 0, "CHAOS");
+        await me.JoinGameAsync("ROOM", "Me");
+        await me.SetChampionAsync("Ahri", 0, "ORDER");
+
+        async Task SendUntil(float expected, List<(float x, float y)> icons)
+        {
+            var end = DateTime.UtcNow.AddSeconds(5);
+            while (volume != expected && DateTime.UtcNow < end)
+            {
+                await enemy.UpdatePositionAsync(7400, 7400);
+                await me.UpdateVisibleEnemiesAsync(icons);
+                await me.UpdatePositionAsync(7400, 7400);
+                await Task.Delay(50);
+            }
+            Assert.Equal(expected, volume);
+        }
+        await SendUntil(1f, [(1000f, 1000f), (7300f, 7400f)]);
+        var hidden = System.Diagnostics.Stopwatch.StartNew();
+        await SendUntil(0f, []);
+        Assert.InRange(hidden.Elapsed.TotalSeconds, 0.8, 1.9); // the 1 s grace, not the 2 s after which a list is stale
+    }
 }

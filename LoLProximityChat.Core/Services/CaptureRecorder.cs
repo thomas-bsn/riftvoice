@@ -78,7 +78,8 @@ namespace LoLProximityChat.Core.Services
                         file, now, Math.Round(gameTime, 1), region.X, region.Y, region.Size,
                         state.ToString(), _tracker.LastPixel is { } px ? [px.x, px.y] : null, pos is { } p ? [p.x, p.y] : null,
                         _tracker.Scores, _tracker.Debug,
-                        me?.ChampionName ?? "", me?.RawChampionName ?? "", me?.SkinId ?? 0, me?.Team ?? "", me?.IsDead ?? false));
+                        me?.ChampionName ?? "", me?.RawChampionName ?? "", me?.SkinId ?? 0, me?.Team ?? "", me?.IsDead ?? false,
+                        _tracker.Enemies?.Select(e => new[] { e.x, e.y }).ToList()));
                     _samples.WriteLine(line);
                     _budget.Add(new FileInfo(path).Length + line.Length);
                 }

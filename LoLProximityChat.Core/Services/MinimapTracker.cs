@@ -40,6 +40,7 @@ namespace LoLProximityChat.Core.Services
         public  (int X, int Y, int Size) Region => (_minimapX, _minimapY, _minimapSize);
         public  (float x, float y)? LastPixel => _detector.LastPixel;
         public  Dictionary<string, float> Scores => _detector.Scores;
+        public  List<(float x, float y)>? Enemies => _detector.Enemies;
         private DateTime _seenAt = DateTime.MinValue; // last time the icon was really found, not extrapolated
         // Adapted from LoLProxChat (server/src/volumes.ts, commit 3d6c76b): past 2 s without seeing the icon, send nothing
         // rather than a guess, so nobody hears this player where they no longer are (#54)
@@ -85,11 +86,11 @@ namespace LoLProximityChat.Core.Services
 
         // ── Main entry point ───────────────────────────────────────────────────
         /// <summary>Returns the local player's position in LoL game units (0–15000),
-        /// or null if not yet locked.</summary>
-        public (float x, float y)? Tick()
+        /// or null if not yet locked, and the enemy icons the minimap shows, or null if it could not be captured.</summary>
+        public ((float x, float y)? Position, List<(float x, float y)>? Enemies) Tick()
         {
             using var bmp = CaptureMinimapBitmap();
-            if (bmp == null) { Debug = $"capture failed · region {_minimapX},{_minimapY} size {_minimapSize}"; return SeenRecently(); }
+            if (bmp == null) { Debug = $"capture failed · region {_minimapX},{_minimapY} size {_minimapSize}"; return (SeenRecently(), null); }
 
             var (pixels, w, h) = LockBitmap(bmp);
             bool hasClassifier = _session != null && _localClassIndex >= 0;
@@ -109,7 +110,7 @@ namespace LoLProximityChat.Core.Services
                 try { Directory.CreateDirectory(Path.GetDirectoryName(DebugCapturePath)!); bmp.Save(DebugCapturePath, System.Drawing.Imaging.ImageFormat.Png); } catch (Exception) { }
 
             FrameCaptured?.Invoke(bmp, SeenRecently());
-            return SeenRecently();
+            return (SeenRecently(), Enemies);
         }
 
         private (float x, float y)? SeenRecently() => DateTime.UtcNow - _seenAt <= LostAfter ? _detector.Position : null;

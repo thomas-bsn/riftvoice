@@ -101,6 +101,13 @@ namespace LoLProximityChat.Core.Services
             await _connection.InvokeAsync("UpdatePosition", x, y);
         }
 
+        // The enemy icons our minimap shows, in game units, empty included: the server lets us hear no other enemy (#69)
+        public async Task UpdateVisibleEnemiesAsync(IEnumerable<(float x, float y)> icons)
+        {
+            if (_connection is null || _connection.State != HubConnectionState.Connected) return;
+            await _connection.InvokeAsync("UpdateVisibleEnemies", icons.Select(p => new { p.x, p.y }).ToList());
+        }
+
         public async Task SetDeadAsync(bool dead)
         {
             if (_connection is null || _connection.State != HubConnectionState.Connected) return;

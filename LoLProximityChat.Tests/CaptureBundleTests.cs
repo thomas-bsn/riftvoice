@@ -95,9 +95,9 @@ public class CaptureSampleTests
             File: "minimap/03-07.4_periodic.png", Utc: new DateTime(2026, 12, 18, 21, 0, 0, DateTimeKind.Utc), GameTime: 187.4,
             RegionX: 1700, RegionY: 860, RegionSize: 210, State: "Locked", Pixel: [12.5f, 30f], GamePos: [893f, 12857f],
             Scores: new() { ["12,30"] = 0.8f }, Debug: "d", Champion: "Ahri", RawChampion: "game_character_displayname_Ahri",
-            Skin: 3, Team: "ORDER", Dead: false));
+            Skin: 3, Team: "ORDER", Dead: false, Enemies: [[1000f, 2000f]]));
 
-        Assert.Equal("""{"file":"minimap/03-07.4_periodic.png","utc":"2026-12-18T21:00:00Z","gameTime":187.4,"regionX":1700,"regionY":860,"regionSize":210,"state":"Locked","pixel":[12.5,30],"gamePos":[893,12857],"scores":{"12,30":0.8},"debug":"d","champion":"Ahri","rawChampion":"game_character_displayname_Ahri","skin":3,"team":"ORDER","dead":false}""", line);
+        Assert.Equal("""{"file":"minimap/03-07.4_periodic.png","utc":"2026-12-18T21:00:00Z","gameTime":187.4,"regionX":1700,"regionY":860,"regionSize":210,"state":"Locked","pixel":[12.5,30],"gamePos":[893,12857],"scores":{"12,30":0.8},"debug":"d","champion":"Ahri","rawChampion":"game_character_displayname_Ahri","skin":3,"team":"ORDER","dead":false,"enemies":[[1000,2000]]}""", line);
     }
 }
 

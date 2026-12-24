@@ -6,12 +6,13 @@ using LoLProximityChat.Core.Models;
 namespace LoLProximityChat.Core.Services
 {
     // One saved minimap frame: what the tracker saw, what it made of it, and what the live API said then.
-    // Pixel = icon centre in region pixels; GamePos = the position sent (null = nothing sent); Scores = classifier, "cx,cy" -> 0..1.
+    // Pixel = icon centre in region pixels; GamePos = the position sent (null = nothing sent); Scores = classifier, "cx,cy" -> 0..1;
+    // Enemies = the enemy icons sent, [x, y] in game units (null = nothing sent; captures from before #71 have no such field).
     public record CaptureSample(
         string File, DateTime Utc, double GameTime,
         int RegionX, int RegionY, int RegionSize,
         string State, float[]? Pixel, float[]? GamePos, Dictionary<string, float> Scores, string Debug,
-        string Champion, string RawChampion, int Skin, string Team, bool Dead);
+        string Champion, string RawChampion, int Skin, string Team, bool Dead, List<float[]>? Enemies);
 
     // The Windows-free half of CaptureRecorder (#50, #39, #52). Layout ported from LoLProxChat's per-game
     // debug bundle (src/services/debug-bundle.ts, commit f78993a): minimap/<elapsed>_<tag>.png plus lolproxchat.log,
