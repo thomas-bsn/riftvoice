@@ -43,6 +43,7 @@
     <Compile Include="..\LoLProximityChat.Core\Services\ScreenRules.cs" Link="Linked\ScreenRules.cs" />
     <Compile Include="..\LoLProximityChat.Core\Services\AppLanguage.cs" Link="Linked\AppLanguage.cs" />
     <Compile Include="..\LoLProximityChat.Core\Services\CardArt.cs" Link="Linked\CardArt.cs" />
+    <Compile Include="..\LoLProximityChat.Core\Services\ProcessPath.cs" Link="Linked\ProcessPath.cs" />
     <Compile Include="..\LoLProximityChat.Core\Services\MinimapLayout.cs" Link="Linked\MinimapLayout.cs" />
     <Compile Include="..\LoLProximityChat.Core\Services\VoicePeers.cs" Link="Linked\VoicePeers.cs" />
     <Compile Include="..\LoLProximityChat.Core\Services\TaskLog.cs" Link="Linked\TaskLog.cs" />

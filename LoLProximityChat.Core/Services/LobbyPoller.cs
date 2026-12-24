@@ -148,8 +148,8 @@ namespace LoLProximityChat.Core.Services
             var path = DefaultLockfile;
             foreach (var p in Process.GetProcessesByName("LeagueClient"))
             {
-                try { path = Path.Combine(Path.GetDirectoryName(p.MainModule!.FileName)!, "lockfile"); }
-                catch { /* access denied: keep the default install path */ }
+                try { if (ProcessPath.Of(p) is { } exe) path = Path.Combine(Path.GetDirectoryName(exe)!, "lockfile"); }
+                catch { /* the client just closed: keep the default install path */ }
                 finally { p.Dispose(); }
             }
             return path;

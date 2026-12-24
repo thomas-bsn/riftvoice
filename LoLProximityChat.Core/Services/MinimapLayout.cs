@@ -52,7 +52,8 @@ namespace LoLProximityChat.Core.Services
         {
             try
             {
-                var exe = System.Diagnostics.Process.GetProcessesByName("League of Legends").FirstOrDefault()?.MainModule?.FileName;
+                var game = System.Diagnostics.Process.GetProcessesByName("League of Legends").FirstOrDefault();
+                var exe = game != null ? ProcessPath.Of(game) : null;
                 var root = exe != null ? Path.GetDirectoryName(Path.GetDirectoryName(exe))!
                          : InstallDirectory ?? @"C:\Riot Games\League of Legends";
                 var path = Path.Combine(root, "Config", "PersistedSettings.json");
