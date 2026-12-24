@@ -58,8 +58,8 @@ public class SignalRClientTests
         await old.StartAsync();
         await told.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        // protocol 4: sends its voice to the whole room (#63)
-        await using var v2 = new HubConnectionBuilder().WithUrl($"{url}/proximity?v=4").Build();
+        // protocol 5: never says which enemies it sees, it would hear none of them (#69)
+        await using var v2 = new HubConnectionBuilder().WithUrl($"{url}/proximity?v=5").Build();
         var toldV2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         v2.On("UpdateRequired", () => toldV2.TrySetResult());
         await v2.StartAsync();
@@ -100,6 +100,7 @@ public class SignalRClientTests
         await alice.JoinGameAsync("ROOM", "Alice");
         await bob.JoinGameAsync("ROOM", "Bob");
         await mallory.JoinGameAsync("OTHER", "Alice"); // même pseudo, autre room
+        foreach (var c in new[] { alice, bob }) await c.SetChampionAsync("Zed", 0, "ORDER"); // allies: no fog of war between them
         await mallory.UpdatePositionAsync(0, 0);
         await mallory.LeaveGameAsync();
         await alice.UpdatePositionAsync(7400, 7400);
@@ -132,9 +133,42 @@ public class SignalRClientTests
 
         await alice.JoinGameAsync("ROOM", "Alice");
         await bob.JoinGameAsync("ROOM", "Bob");
+        foreach (var c in new[] { alice, bob }) await c.SetChampionAsync("Zed", 0, "ORDER"); // allies: no fog of war between them
         await alice.UpdatePositionAsync(7400, 7400);
         await bob.UpdatePositionAsync(7400, 7400);
 
         Assert.Equal(["Bob"], await heardBy.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task An_enemy_is_heard_once_the_listener_sent_its_icon()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSignalR();
+        builder.Services.AddSingleton<RoomService>();
+        builder.Services.AddSingleton<ServerStats>();
+        builder.Services.AddSingleton<PresenceService>();
+        await using var app = builder.Build();
+        app.MapHub<ProximityHub>("/proximity");
+        await app.StartAsync();
+        var url = app.Urls.First();
+
+        await using var enemy = new SignalRClient(url);
+        await using var me = new HubConnectionBuilder().WithUrl($"{url}/proximity?v=6").Build(); // raw: the wire format is the contract
+        var heard = new TaskCompletionSource<float>(TaskCreationOptions.RunContinuationsAsynchronously);
+        me.On<Dictionary<string, float>>("VolumesUpdated", v => { if (v.GetValueOrDefault("Enemy") > 0) heard.TrySetResult(v["Enemy"]); });
+        await enemy.ConnectAsync();
+        await me.StartAsync();
+
+        await enemy.JoinGameAsync("ROOM", "Enemy");
+        await enemy.SetChampionAsync("Zed", 0, "CHAOS");
+        await enemy.UpdatePositionAsync(7400, 7400);
+        await me.InvokeAsync("JoinGame", "ROOM", "Me");
+        await me.InvokeAsync("SetChampion", "Ahri", 0, "ORDER");
+        await me.InvokeAsync("UpdateVisibleEnemies", new[] { new { x = 7300f, y = 7400f } });
+        await me.InvokeAsync("UpdatePosition", 7400f, 7400f);
+
+        Assert.Equal(1f, await heard.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 }

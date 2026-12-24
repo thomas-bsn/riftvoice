@@ -16,7 +16,7 @@ Proximity voice chat for League of Legends custom games. Avalonia client (`LoLPr
 - **Release** = community build: server fixed to `https://riftvoice.thomas-forge.dev`, **no test mode, no server setting**.
 - **Debug**: server `http://localhost:5128` (editable), test mode (room `TEST`).
 - Server deployed on the user's Forgeyard (self-hosted PaaS) from the GHCR image: port 8080, variables `TURN_SECRET` (coturn next to it, see docker-compose; the relay's address is the box's public IP, found by the server, or `TURN_HOST` / `TURN_URLS`), `ADMIN_USERNAME`, `ADMIN_PASSWORD`, volume on `/data` (game history, admin sessions). Dashboard at `/admin`.
-- Protocol: `SignalRClient.ProtocolVersion` / `ProximityHub.MinClientVersion` (5). Bumping it turns older apps away: server and app ship together.
+- Protocol: `SignalRClient.ProtocolVersion` / `ProximityHub.MinClientVersion` (6). Bumping it turns older apps away: server and app ship together.
 
 ## Code
 - Older source files are **CRLF + UTF-8 BOM**, newer ones LF: keep each file's own line endings and BOM when editing.

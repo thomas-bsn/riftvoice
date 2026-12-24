@@ -41,6 +41,7 @@ public class RoomServiceTests
         var rooms = new RoomService();
         rooms.AddPlayer("conn1", "Alice", "ROOM");
         rooms.AddPlayer("conn2", "Bob", "ROOM");
+        foreach (var c in new[] { "conn1", "conn2" }) rooms.SetChampion(c, "Zed", 0, "ORDER"); // allies: no fog of war between them
         rooms.UpdatePosition("conn1", 1000, 1000);
         rooms.UpdatePosition("conn2", 1000, 1000);
 
@@ -57,6 +58,7 @@ public class RoomServiceTests
         rooms.AddPlayer("conn1", "Alice", "ROOM");
         rooms.AddPlayer("conn2", "Bob", "ROOM");
         rooms.AddPlayer("conn3", "Lurker", "ROOM");  // not positioned yet: silent
+        foreach (var c in new[] { "conn1", "conn2" }) rooms.SetChampion(c, "Zed", 0, "ORDER"); // allies: no fog of war between them
         rooms.UpdatePosition("conn1", 1000, 1000);
         rooms.UpdatePosition("conn2", 1000, 1000);
 
@@ -75,6 +77,7 @@ public class RoomServiceTests
         rooms.AddPlayer("b1", "Bob", "R1");
         rooms.AddPlayer("a2", "Alice", "R2");
         rooms.AddPlayer("b2", "Bob", "R2");
+        foreach (var c in new[] { "a1", "b1", "a2", "b2" }) rooms.SetChampion(c, "Zed", 0, "ORDER");
         foreach (var c in new[] { "a1", "b1" }) rooms.UpdatePosition(c, 0, 0);
         foreach (var c in new[] { "a2", "b2" }) rooms.UpdatePosition(c, 0, 5000);
 
@@ -104,13 +107,15 @@ public class RoomServiceTests
         var rooms = new RoomService();
         rooms.AddPlayer("a", "Alice", "ROOM");
         rooms.AddPlayer("b", "Bob", "ROOM");
+        rooms.SetChampion("a", "Zed", 0, "ORDER"); // allies: enemies are in FogOfWarTests
+        rooms.SetChampion("b", "Zed", 0, "ORDER");
         rooms.UpdatePosition("a", 1000, 1000);
         rooms.UpdatePosition("b", 1000, 1000);
         return rooms;
     }
 
     [Fact]
-    public void The_living_dont_hear_the_dead_but_the_dead_hear_the_living()
+    public void The_living_dont_hear_the_dead_but_the_dead_hear_their_living_allies()
     {
         var rooms = TwoPlayersSideBySide();
         rooms.SetDead("a", true);

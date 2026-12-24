@@ -35,7 +35,7 @@ If your position is not found, open **Settings**, click **Recalibrate** next to 
 ## Limits
 
 - Custom games on Windows only. Players in Korea should not use it: Riot restricts apps that use the League client there.
-- Hearing depends on distance only: a nearby enemy hidden by fog of war or a brush can be heard if they talk.
+- A nearby enemy is heard only while your minimap shows an icon where they are: one hidden by fog of war or a brush can still be heard if a visible enemy stands right next to them.
 - The position comes from reading the minimap, so it can be wrong for a while when several icons overlap.
 - Voice is peer to peer: the players in your room can see your IP address.
 
@@ -116,7 +116,7 @@ dotnet run -- --name "Bot#TEST"
 | `--champion <Data Dragon key>` | `Garen` |
 | `--team ORDER\|CHAOS` | `CHAOS` |
 
-It starts at (7227, 7400), next to the test-mode position. Keys: `R` / `E` move 500 units closer to / farther from the test-mode position, `M` back to the center, `F` far away (out of range), `D` dead / alive, `Q` quit. Volumes received from the server are printed.
+It starts at (7227, 7400), next to the test-mode position. Keys: `R` / `E` move 500 units closer to / farther from the test-mode position, `M` back to the center, `F` far away (out of range), `D` dead / alive, `Q` quit. Volumes received from the server are printed. Outside room `TEST` it follows the fog of war rule but sends no enemy icons: it hears only its own team (`--team`).
 
 It has no voice: it shows the volumes the server computes. Both sides must use the same `--server` and room. Volume stays at 100 % up to 900 units, then fades to 0 at 1350 units (a champion's sight range).
 

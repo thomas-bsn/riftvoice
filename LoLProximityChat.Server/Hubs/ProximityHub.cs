@@ -25,7 +25,7 @@ namespace LoLProximityChat.Server.Hubs
         }
 
         // Older clients (no ?v= or a lower one) get "UpdateRequired" and are dropped
-        public const int MinClientVersion = 5; // 2: clients report their death (SetDead); 3: and their champion (SetChampion); 4: own voice over WebRTC (SendSignal); 5: voice sent only to ListenersUpdated (#63)
+        public const int MinClientVersion = 6; // 2: clients report their death (SetDead); 3: and their champion (SetChampion); 4: own voice over WebRTC (SendSignal); 5: voice sent only to ListenersUpdated (#63); 6: clients report the enemy icons they see (UpdateVisibleEnemies, #69)
 
         public override async Task OnConnectedAsync()
         {
@@ -70,6 +70,9 @@ namespace LoLProximityChat.Server.Hubs
             await SendVolumesAsync(gameId);
         }
 
+        // Sent with every tracker pass, even empty. No volumes sent from here: the next position update does it
+        public void UpdateVisibleEnemies(List<RoomService.MapPoint> icons) => _rooms.UpdateVisibleEnemies(Context.ConnectionId, icons);
+
         public async Task SetDead(bool dead)
         {
             if (_rooms.SetDead(Context.ConnectionId, dead) is { } gameId)
@@ -82,7 +85,7 @@ namespace LoLProximityChat.Server.Hubs
         // Which of these Riot IDs (the asker's custom lobby) have Rift Voice open
         public List<string> WhoHasRiftVoice(List<string> riotIds) => _presence.Online(riotIds ?? new());
 
-        // champion: Data Dragon key ("Zed"), team: "ORDER" or "CHAOS"; shown on /admin only
+        // champion: Data Dragon key ("Zed"), team: "ORDER" or "CHAOS", decides who is an enemy; the rest is shown on /admin only
         public Task SetChampion(string champion, int skin, string team)
         {
             champion = champion ?? "";

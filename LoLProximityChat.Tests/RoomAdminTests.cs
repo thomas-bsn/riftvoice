@@ -79,6 +79,8 @@ public class RoomAdminTests
         var rooms = new RoomService(time);
         rooms.AddPlayer("a", "A", "ROOM");
         rooms.AddPlayer("b", "B", "ROOM");
+        rooms.SetChampion("a", "Zed", 0, "ORDER"); // allies: enemies are in FogOfWarTests
+        rooms.SetChampion("b", "Zed", 0, "ORDER");
         rooms.UpdatePosition("a", 0, 0);
         rooms.UpdatePosition("b", 1125, 0);
         rooms.SetDead("b", true);

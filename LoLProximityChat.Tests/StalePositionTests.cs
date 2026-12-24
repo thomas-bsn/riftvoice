@@ -11,6 +11,8 @@ public class StalePositionTests
         var rooms = new RoomService(time);
         rooms.AddPlayer("a", "A", "ROOM");
         rooms.AddPlayer("b", "B", "ROOM");
+        rooms.SetChampion("a", "Zed", 0, "ORDER"); // allies: enemies are in FogOfWarTests
+        rooms.SetChampion("b", "Zed", 0, "ORDER");
         rooms.UpdatePosition("a", 1000, 1000);
         rooms.UpdatePosition("b", 1000, 1000);
         return (rooms, time);

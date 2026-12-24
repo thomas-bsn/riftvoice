@@ -12,6 +12,7 @@ public class ListenersTests
         foreach (var (name, x) in players)
         {
             rooms.AddPlayer(name, name, "ROOM"); // connection id = name
+            rooms.SetChampion(name, "Zed", 0, "ORDER"); // allies: enemies are in FogOfWarTests
             rooms.UpdatePosition(name, x, 0);
         }
         return (rooms, time);
@@ -35,7 +36,7 @@ public class ListenersTests
     }
 
     [Fact]
-    public void A_dead_speaker_is_heard_by_the_dead_only_and_a_dead_listener_hears_the_living()
+    public void A_dead_speaker_is_heard_by_the_dead_only_and_a_dead_listener_hears_its_living_allies()
     {
         var (rooms, _) = Room(("Alive", 0), ("Ghost", 0), ("Dead", 0));
         rooms.SetDead("Ghost", true);
