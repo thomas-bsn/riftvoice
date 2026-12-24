@@ -11,6 +11,7 @@ Rift Voice isn't endorsed by Riot Games and doesn't reflect the views or opinion
 - `GET /lol-summoner/v1/current-summoner`: your Riot ID and summoner icon.
 - `GET /lol-lobby/v2/lobby`: the custom lobby's members (ignored unless `gameConfig.isCustom` is true).
 - `GET /lol-summoner/v2/summoners/puuid/{puuid}`: a lobby member's Riot ID, when the lobby does not give it.
+- `GET /lol-gameflow/v1/session`: whether the game is a custom game; no room is joined otherwise.
 
 The port and password come from `LeagueClientUx.exe`'s command line (`--app-port`, `--remoting-auth-token`, read through WMI `Win32_Process`), or from the client's `lockfile`, the way every LCU tool finds them. Read-only: the app never sends a `POST`, `PUT`, `PATCH` or `DELETE` to the client.
 
@@ -109,7 +110,7 @@ Riot asks third-party products to be registered and approved. LoLProxChat is reg
 
 1. Sign in at https://developer.riotgames.com with a Riot account, then **Register Product**, type *Personal* or *Production* as Riot offers.
 2. Paste the description below.
-3. Write the App ID here: **App ID: `TODO`** (status: not registered yet).
+3. Write the App ID here: **App ID: `TODO`** (status: production application sent on 2026-12-24, waiting for Riot). Product URL: https://thomas-bsn.github.io/riftvoice/, served by GitHub Pages from `docs/` on `main`; keep `docs/riot.txt`, Riot's verification code.
 4. **Every new feature or change that affects what the app reads, sends or lets players hear must be added to the description and resubmitted**: Riot's [General Policies](https://developer.riotgames.com/policies/general) say "any new features or changes to a product must be audited". Update this page in the same change.
 5. Mention the Korea restriction (above) if the portal asks about regions.
 
@@ -117,7 +118,7 @@ Description to paste:
 
 > Rift Voice is a free, open-source (AGPL-3.0) proximity voice chat for League of Legends custom games, for Windows: players hear each other louder the closer their champions are on the map. Source: https://github.com/thomas-bsn/riftvoice. It is built on LoLProxChat (App ID 809090) and uses its champion classifier.
 >
-> How it works: the app reads the League Client API (GET /lol-summoner/v1/current-summoner, /lol-lobby/v2/lobby, /lol-summoner/v2/summoners/puuid/{puuid}) for your Riot ID and the custom lobby's players, and the Live Client Data API (GET /liveclientdata/activeplayer, /playerlist, /gamestats) for the players of the game. It finds your champion on the minimap by capturing the minimap region of the game window with the standard Win32 PrintWindow call (screen BitBlt as fallback) and an on-device image classifier. Only the resulting map position, your Riot ID, champion, team and dead/alive state are sent to the Rift Voice server, which computes a volume per pair of players: full up to 900 units, fading to silence at 1350 units (about sight range), the same for allies and enemies; the dead are not heard by the living. Voice goes peer to peer between players over WebRTC (encrypted), through a TURN relay when needed. The server keeps a 30-day summary of each game (Riot IDs, champions, teams, times), no positions and no audio. Push-to-talk uses a low-level keyboard/mouse hook that only observes keys and passes them all on.
+> How it works: the app reads the League Client API (GET /lol-summoner/v1/current-summoner, /lol-lobby/v2/lobby, /lol-summoner/v2/summoners/puuid/{puuid}, /lol-gameflow/v1/session) for your Riot ID, the custom lobby's players and whether the game is a custom game, and the Live Client Data API (GET /liveclientdata/activeplayer, /playerlist, /gamestats) for the players of the game. It finds your champion on the minimap by capturing the minimap region of the game window with the standard Win32 PrintWindow call (screen BitBlt as fallback) and an on-device image classifier. Only the resulting map position, your Riot ID, champion, team and dead/alive state are sent to the Rift Voice server, which computes a volume per pair of players: full up to 900 units, fading to silence at 1350 units (about sight range), the same for allies and enemies; the dead are not heard by the living. Voice goes peer to peer between players over WebRTC (encrypted), through a TURN relay when needed. The server keeps a 30-day summary of each game (Riot IDs, champions, teams, times), no positions and no audio. Push-to-talk uses a low-level keyboard/mouse hook that only observes keys and passes them all on.
 >
 > It does not read game memory, inject into or hook the game, intercept network traffic, automate anything or send any input to the game, and shows no timers or enemy information. It is free with no ads.
 >

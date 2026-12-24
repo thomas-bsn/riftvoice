@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rift Voice: proximity voice chat for League of Legends custom games</title>
+<meta name="description" content="Free, open-source proximity voice chat for League of Legends custom games on Windows. The closer a champion is, the louder the player sounds.">
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0d1117; color: #e6edf3; font: 17px/1.6 system-ui, sans-serif; }
+  main, footer { max-width: 720px; margin: 0 auto; padding: 48px 20px 24px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 16px 0 8px; }
+  h2 { font-size: 22px; margin: 40px 0 8px; }
+  .lead { font-size: 20px; color: #b3bdc8; margin: 0 0 24px; }
+  a { color: #79c0ff; }
+  .button { display: inline-block; margin: 0 16px 12px 0; padding: 10px 18px; border-radius: 8px; background: #1f6feb; color: #fff; font-weight: 600; text-decoration: none; }
+  li { margin: 6px 0; }
+  footer { padding-top: 24px; border-top: 1px solid #30363d; color: #9aa5b1; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon.png" alt="" width="64" height="64">
+  <h1>Rift Voice</h1>
+  <p class="lead">Proximity voice chat for League of Legends custom games. The closer a champion is, the louder the player sounds.</p>
+  <a class="button" href="https://github.com/thomas-bsn/riftvoice/releases/latest">Download for Windows</a>
+  <a href="https://github.com/thomas-bsn/riftvoice">Source code on GitHub</a>
+
+  <h2>How it works</h2>
+  <ul>
+    <li>Every player runs the app. It joins a voice room only in custom games.</li>
+    <li>The app finds your own champion on the minimap and sends its position to the Rift Voice server.</li>
+    <li>The server computes how loud each player hears the others: full volume up to 900 units, silence from 1350 units.</li>
+    <li>Voices go directly between players, encrypted (WebRTC), through a relay when a network requires it.</li>
+  </ul>
+
+  <h2>What the app reads</h2>
+  <ul>
+    <li>Riot's local APIs on your PC: the League client API and the Live Client Data API, read-only.</li>
+    <li>An image of the game window, of which only the minimap is kept.</li>
+    <li>It does not read game memory, inject code, or send any input to the game.</li>
+  </ul>
+
+  <h2>Privacy</h2>
+  <p>The server keeps a 30-day summary of each game: Riot IDs, champions, teams and times. It stores no positions and no audio. Because voice is peer to peer, the players in your room can see your IP address.</p>
+
+  <h2>Known limitation</h2>
+  <p>Hearing depends on distance only, so a nearby enemy hidden by fog of war or a brush can be heard if they talk. The full list is in the <a href="https://github.com/thomas-bsn/riftvoice/blob/main/docs/compliance.md">compliance page</a>.</p>
+</main>
+<footer>
+  <p>Rift Voice is free, has no ads, and is licensed under AGPL-3.0. It is built on <a href="https://github.com/danthi123/LoLProxChat">LoLProxChat</a>.</p>
+  <p>Rift Voice isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+</footer>
+</body>
+</html>
