@@ -12,11 +12,14 @@ public sealed class MinimapScene
     public static readonly (byte r, byte g, byte b) Red = (220, 60, 60);
     public static readonly (byte r, byte g, byte b) White = (235, 235, 235);
 
-    public readonly byte[] Rgba = new byte[Size * Size * 4];
+    public readonly byte[] Rgba;
+    private readonly int _side, _diam;
 
-    public MinimapScene()
+    public MinimapScene(int side = Size)
     {
-        for (int i = 0; i < Size * Size; i++) Put(i, Background);
+        (_side, _diam) = (side, (int)(side * 0.087));
+        Rgba = new byte[side * side * 4];
+        for (int i = 0; i < side * side; i++) Put(i, Background);
     }
 
     private void Put(int i, (byte r, byte g, byte b) c)
@@ -27,7 +30,7 @@ public sealed class MinimapScene
     public MinimapScene Pixel(double x, double y, (byte, byte, byte) c)
     {
         int px = (int)Math.Round(x), py = (int)Math.Round(y);
-        if (px >= 0 && py >= 0 && px < Size && py < Size) Put(py * Size + px, c);
+        if (px >= 0 && py >= 0 && px < _side && py < _side) Put(py * _side + px, c);
         return this;
     }
 
@@ -44,12 +47,12 @@ public sealed class MinimapScene
         return this;
     }
 
-    public MinimapScene Ally(double x, double y) => Ring(x, y, Teal);
-    public MinimapScene Enemy(double x, double y) => Ring(x, y, Red);
+    public MinimapScene Ally(double x, double y) => Ring(x, y, Teal, _diam);
+    public MinimapScene Enemy(double x, double y) => Ring(x, y, Red, _diam);
 
     // An icon drawn over whatever is under it: its portrait hides that part of the other ring
-    public MinimapScene EnemyOnTop(double x, double y) => Disc(x, y, IconDiam / 2, Background).Enemy(x, y);
-    public MinimapScene AllyOnTop(double x, double y) => Disc(x, y, IconDiam / 2, Background).Ally(x, y);
+    public MinimapScene EnemyOnTop(double x, double y) => Disc(x, y, _diam / 2, Background).Enemy(x, y);
+    public MinimapScene AllyOnTop(double x, double y) => Disc(x, y, _diam / 2, Background).Ally(x, y);
 
     // Teal art touching the ring (Gwen's hair): everything but the face and the lower edge
     public MinimapScene TealArt(double cx, double cy, int diam = IconDiam)
@@ -119,6 +122,6 @@ public sealed class MinimapScene
     public static (float x, float y) ToGame(double px, double py)
         => ((float)(px / Size * 15000), (float)(15000 - py / Size * 15000));
 
-    public static (double x, double y) ToPixel((float x, float y) game)
-        => (game.x / 15000.0 * Size, (15000 - game.y) / 15000.0 * Size);
+    public static (double x, double y) ToPixel((float x, float y) game, int side = Size)
+        => (game.x / 15000.0 * side, (15000 - game.y) / 15000.0 * side);
 }

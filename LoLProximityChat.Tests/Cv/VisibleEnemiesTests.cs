@@ -203,4 +203,68 @@ public class VisibleEnemiesTests
         Assert.Null(_d.Enemies);
         Assert.Empty(See(new MinimapScene().Ally(130, 130))!);
     }
+
+    // ── Melee: under our icon, a sliver of the red ring still showing ───────
+    // 125 and 175 units, a melee champion's reach, on minimaps from small to large
+    [Theory]
+    [InlineData(210, 125)] [InlineData(210, 175)]
+    [InlineData(273, 125)] [InlineData(273, 175)]
+    [InlineData(340, 125)] [InlineData(340, 175)]
+    [InlineData(420, 125)] [InlineData(420, 175)]
+    public void An_enemy_in_melee_under_our_icon_is_given_for_as_long_as_the_fight_lasts(int side, int units)
+    {
+        double off = units / 15000.0 * side;
+        for (int k = 0; k < 8; k += 3) // from the right, bottom left and top
+        {
+            var d = new MinimapDetector();
+            double dx = off * Math.Cos(k * Math.PI / 4), dy = off * Math.Sin(k * Math.PI / 4);
+            for (int t = 0; t < 20_000; t += TickMs)
+            {
+                double x = side / 2 + t / 2000, y = side / 2; // the fight drifts
+                d.Process(new MinimapScene(side).Enemy(x + dx, y + dy).AllyOnTop(x, y).Rgba, side, side, t);
+                Assert.Contains(d.Enemies!, p =>
+                {
+                    var (sx, sy) = MinimapScene.ToPixel(p, side);
+                    return Math.Sqrt(Math.Pow(sx - x - dx, 2) + Math.Pow(sy - y - dy, 2)) <= side * 0.087 / 4;
+                });
+                Assert.Single(d.Enemies!);
+            }
+        }
+    }
+
+    // A teamfight: five allies in one blob, an enemy under each
+    [Fact]
+    public void Enemies_under_a_pile_of_five_allies_are_all_covered()
+    {
+        var s = new MinimapScene();
+        (int x, int y) At(int i) => (100 + i * 14, 130 + i % 2 * 9);
+        for (int i = 0; i < 5; i++) s.EnemyOnTop(At(i).x + 2, At(i).y + (i % 2 == 0 ? -3 : 3));
+        for (int i = 0; i < 5; i++) s.AllyOnTop(At(i).x, At(i).y);
+
+        var sent = See(s);
+
+        for (int i = 0; i < 5; i++) AssertCovers(sent, At(i).x + 2, At(i).y + (i % 2 == 0 ? -3 : 3), px: 11.6); // the server's 640 units
+    }
+
+    // Red things beside the ally the enemy vanished against, that must not pass for a sliver of its ring
+    public static TheoryData<string> RedNeighbours => new() { "nothing", "minions", "a wave", "a turret", "a turret under the icon" };
+
+    [Theory, MemberData(nameof(RedNeighbours))]
+    public void An_enemy_that_vanished_in_melee_is_dropped_after_three_seconds(string beside)
+    {
+        MinimapScene Red()
+        {
+            var s = new MinimapScene();
+            if (beside == "minions") s.Disc(143, 128, 2, MinimapScene.Red).Disc(142, 135, 2, MinimapScene.Red).Disc(138, 141, 2, MinimapScene.Red);
+            if (beside == "a wave") for (int i = 0; i < 7; i++) s.Disc(143, 115 + i * 5, 2, MinimapScene.Red);
+            if (beside == "a turret") s.Disc(148, 130, 7, MinimapScene.Red);
+            if (beside == "a turret under the icon") s.Disc(137, 130, 7, MinimapScene.Red);
+            return s;
+        }
+        for (int i = 0; i < 10; i++) AssertCovers(See(new MinimapScene().Enemy(132, 130).AllyOnTop(130, 130)), 132, 130);
+
+        double lastSeen = _now;
+        while (_now + TickMs - lastSeen <= 3000) AssertCovers(See(Red().AllyOnTop(130, 130)), 130, 130);
+        for (int i = 0; i < 80; i++) Assert.Empty(See(Red().AllyOnTop(130, 130))!);
+    }
 }

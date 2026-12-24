@@ -194,7 +194,7 @@ namespace LoLProximityChat.Core.Services
             Seen = false;
             Position = null;
             Enemies = null;
-            _enemyTracks.Reset(); _coveredSinceMs.Clear();
+            _enemyTracks.Reset(); _vanishedLastSeenMs.Clear();
             _last = null; _lastSeenGame = null; _lostAt = null;
             _velX = _velY = 0;
             _holdStartMs = _lastMovementMs = 0; _lockedTicks = 0;
@@ -986,36 +986,42 @@ namespace LoLProximityChat.Core.Services
         // ── The enemy icons the minimap draws (#71) ──
         private const double MaxCoveredEnemyMs = 3000;
         private readonly IconTracks _enemyTracks = new();
-        private readonly Dictionary<int, double> _coveredSinceMs = new(); // track id -> last time its icon was seen
+        private readonly Dictionary<int, double> _vanishedLastSeenMs = new(); // id of a vanished icon's track -> last time it was seen
 
         private List<(float x, float y)> FindEnemies(byte[] mask, int w, int h, List<Blob> all, List<Blob> icons, double now)
         {
             // no wider than one icon and taken for one: its centre. Any other red shape: the icon rings in it, if any.
-            // Those come last: a pair can give a position too many, and the server keeps the first 10.
+            // Rings come last: a pair can give a position too many, and the server keeps the first 10.
             float single = _diam * 1.2f;
             var lone = icons.Where(b => !b.Teal && b.Width <= single && b.Height <= single).ToList();
-            var enemies = lone.Concat(all.Where(b => !b.Teal && !lone.Any(i => (i.MinX, i.MinY, i.MaxX, i.MaxY) == (b.MinX, b.MinY, b.MaxX, b.MaxY)))
-                                         .SelectMany(b => IconRings(b, mask, w, h))).ToList();
+            var rings = all.Where(b => !b.Teal && !lone.Any(i => (i.MinX, i.MinY, i.MaxX, i.MaxY) == (b.MinX, b.MinY, b.MaxX, b.MaxY)))
+                           .SelectMany(b => IconRings(b, mask, w, h)).ToList();
+            var allies = icons.Where(b => b.Teal).Concat(all.Where(b => b.Teal && Math.Max(b.Width, b.Height) > single).SelectMany(b => IconRings(b, mask, w, h))).ToList();
+            // a whole ring is a better reading than a sliver there; a sliver is better than the middle of a crescent's box
+            bool Whole(Blob b) => OutlineShare(mask, w, h, (int)b.Cx, (int)b.Cy, 2) >= RingOutlineMin;
+            var slivers = allies.Select(a => Sliver(a, allies, mask, w, h)).OfType<Blob>()
+                .Where(s => !lone.Concat(rings).Any(e => Dist(e.Cx, e.Cy, s.Cx, s.Cy) <= _diam * 0.3f && Whole(e))).ToList();
+            lone.RemoveAll(b => slivers.Any(s => Dist(b.Cx, b.Cy, s.Cx, s.Cy) <= _diam * 0.5f) && !Whole(b));
+            var sure = lone.Concat(slivers).ToList();
+            var enemies = sure.Concat(rings).ToList();
             _enemyTracks.Update([], enemies, now, _diam);
 
             // Ported from LoLProxChat (camera-hearing.ts updateRiders, ENEMY_HIDDEN_NEAR_DIAMS, f78993a): an enemy icon that
             // vanishes right against an ally's is under it and goes where it goes, or left when that ally is gone.
             // 3 s at most, not his 6 (#69): it may as well have stepped into a brush there.
-            // Not a list: the rings in merged allies are only searched when an enemy icon is missing
-            var allies = icons.Where(b => b.Teal).Concat(all.Where(IsPossibleStack).SelectMany(b => IconRings(b, mask, w, h)));
             var covered = new List<(float x, float y)>();
             foreach (var t in _enemyTracks.All)
             {
-                if (t.Matched) { _coveredSinceMs.Remove(t.Id); continue; }
-                if (t.WasMatched) _coveredSinceMs[t.Id] = t.LastSeenMs;
-                if (!_coveredSinceMs.TryGetValue(t.Id, out var since)) continue;
+                if (t.Matched) { _vanishedLastSeenMs.Remove(t.Id); continue; }
+                if (t.WasMatched) _vanishedLastSeenMs[t.Id] = t.LastSeenMs;
+                if (!_vanishedLastSeenMs.TryGetValue(t.Id, out var lastSeen)) continue;
                 var over = allies.Select(b => (x: b.Cx, y: b.Cy)).Where(p => Dist(p.x, p.y, t.X, t.Y) <= _diam * 0.7f).ToList();
-                if (over.Count == 0 || now - since > MaxCoveredEnemyMs) { _coveredSinceMs.Remove(t.Id); continue; }
+                if (over.Count == 0 || now - lastSeen > MaxCoveredEnemyMs) { _vanishedLastSeenMs.Remove(t.Id); continue; }
                 var at = over.MinBy(p => Dist(p.x, p.y, t.X, t.Y));
                 _enemyTracks.Pin(t.Id, at.x, at.y, now);
                 covered.Add(at);
             }
-            return lone.Select(b => (b.Cx, b.Cy)).Concat(covered).Concat(enemies.Skip(lone.Count).Select(b => (b.Cx, b.Cy)))
+            return sure.Select(b => (b.Cx, b.Cy)).Concat(covered).Concat(rings.Select(b => (b.Cx, b.Cy)))
                 .Select(p => ToGame(p.Item1, p.Item2)).ToList();
         }
 
@@ -1044,6 +1050,54 @@ namespace LoLProximityChat.Core.Services
             foreach (var (_, c) in found.OrderByDescending(f => f.score))
                 if (rings.All(k => Dist(k.Cx, k.Cy, c.Cx, c.Cy) > _diam * 0.25f)) rings.Add(c);
             return rings;
+        }
+
+        // An enemy icon under an ally's (League draws allies on top) with only a sliver of its red ring left: still drawn, so
+        // still an icon, with no time limit. From LoLProxChat (camera-hearing.ts coveredEnemies / redOnOutline, f78993a),
+        // which counts red pixels on the outline where the icon last was. Stricter here, so that minions or a turret beside
+        // the ally do not pass: some icon-sized circle must be red nearly all along the part the allies leave uncovered, over
+        // a quarter turn at least, and not red just outside. In synthetic scenes that takes centres 2 px apart (110 units on
+        // a 273 px minimap); closer, the ring hardly shows and the 3 s of a vanished icon apply.
+        private const double SliverSpan = 0.25, SliverRed = 0.85, SliverSpill = 0.25, SliverMargin = 0.5;
+        private Blob? Sliver(Blob ally, List<Blob> allies, byte[] mask, int w, int h)
+        {
+            const int Rays = 48;
+            float single = _diam * 1.2f;
+            // the dilated outer edge of an icon, as the ally's own ring shows it
+            double r = ally.Width <= single && ally.Height <= single ? (Math.Max(ally.Width, ally.Height) - 1) / 2.0 : _diam / 2.0 + 0.5;
+            int reach = (int)(_diam * 0.4f), near = (int)r + reach, reds = 0;
+            for (int y = -near; y <= near; y++)
+            for (int x = -near; x <= near; x++)
+                if (Red(ally.Cx + x, ally.Cy + y)) reds++;
+            if (reds < Rays * SliverSpan) return null; // cheap test first: CPU
+
+            (double score, int x, int y)? best = null;
+            for (int dy = -reach; dy <= reach; dy++)
+            for (int dx = -reach; dx <= reach; dx++)
+            {
+                if (dx * dx + dy * dy > reach * reach) continue;
+                double cx = ally.Cx + dx, cy = ally.Cy + dy;
+                int shown = 0, red = 0, spill = 0;
+                for (int k = 0; k < Rays; k++)
+                {
+                    double cos = Math.Cos(2 * Math.PI * k / Rays), sin = Math.Sin(2 * Math.PI * k / Rays);
+                    double px = cx + r * cos, py = cy + r * sin;
+                    if (allies.Any(a => (a.Cx - px) * (a.Cx - px) + (a.Cy - py) * (a.Cy - py) < (r + SliverMargin) * (r + SliverMargin))) continue;
+                    shown++;
+                    if (Red(px, py) || Red(px - cos, py - sin)) red++;
+                    if (Red(px + 2 * cos, py + 2 * sin)) spill++;
+                }
+                if (shown < Rays * SliverSpan || red < shown * SliverRed || spill > shown * SliverSpill) continue;
+                double score = red - spill;
+                if (best == null || score > best.Value.score) best = (score, (int)cx, (int)cy);
+            }
+            return best is { } b ? ally with { Teal = false, Cx = b.x, Cy = b.y } : null;
+
+            bool Red(double x, double y)
+            {
+                int ix = (int)Math.Round(x), iy = (int)Math.Round(y);
+                return ix >= 0 && iy >= 0 && ix < w && iy < h && mask[iy * w + ix] == 2;
+            }
         }
 
         // Share of the directions round (cx, cy) in which `value` shows where an icon's ring would be
