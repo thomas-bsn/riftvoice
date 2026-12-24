@@ -49,6 +49,7 @@ public sealed class MinimapScene
 
     // An icon drawn over whatever is under it: its portrait hides that part of the other ring
     public MinimapScene EnemyOnTop(double x, double y) => Disc(x, y, IconDiam / 2, Background).Enemy(x, y);
+    public MinimapScene AllyOnTop(double x, double y) => Disc(x, y, IconDiam / 2, Background).Ally(x, y);
 
     // Teal art touching the ring (Gwen's hair): everything but the face and the lower edge
     public MinimapScene TealArt(double cx, double cy, int diam = IconDiam)
@@ -74,13 +75,13 @@ public sealed class MinimapScene
     public MinimapScene Turret(double x, double y) => Disc(x, y, 8, Teal);
 
     // A minion wave: small dots that dilation merges into one dense blob
-    public MinimapScene Minions(double cx, double cy, int count = 8)
+    public MinimapScene Minions(double cx, double cy, int count = 8, (byte, byte, byte)? color = null)
     {
-        Disc(cx, cy, 2, Teal);
+        Disc(cx, cy, 2, color ?? Teal);
         for (int i = 0; i < count; i++)
         {
             double a = i * 2 * Math.PI / count;
-            Disc(cx + Math.Cos(a) * 6, cy + Math.Sin(a) * 6, 2, Teal);
+            Disc(cx + Math.Cos(a) * 6, cy + Math.Sin(a) * 6, 2, color ?? Teal);
         }
         return this;
     }

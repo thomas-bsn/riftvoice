@@ -57,6 +57,9 @@ namespace LoLProximityChat.Core.Services
         public bool Seen { get; private set; }
         // Last reported position in game units (0-15000), extrapolated during a hold; null before the first lock
         public (float x, float y)? Position { get; private set; }
+        // The enemy champion icons of the last frame, in game units, for the server's fog of war rule (#71). Given while ours
+        // is lost and while dead too. Empty = the minimap shows none; null = nothing to read (no frame yet, a blank capture).
+        public List<(float x, float y)>? Enemies { get; private set; }
         public string Debug { get; private set; } = "";
         // From the Live API (isDead), set by the caller. LoLProxChat tracking.ts onDeath / onRespawn (f78993a): while dead
         // nothing is tracked (no lock on a teammate), the respawn rescans from scratch.
@@ -136,6 +139,11 @@ namespace LoLProximityChat.Core.Services
             _hasClassifier = classify != null;
             Seen = false;
 
+            var mask = Dilate(CreateMask(rgba, w, h), w, h);
+            var all = FindBlobs(mask, w, h);
+            var found = FindIcons(mask, w, h, _diam, all);
+            Enemies = IsBlank(rgba) ? null : FindEnemies(mask, w, h, all, found, nowMs);
+
             if (Dead)
             {
                 if (!_wasDead) OnDeath();
@@ -144,9 +152,7 @@ namespace LoLProximityChat.Core.Services
             }
             if (_wasDead) OnRespawn(nowMs);
 
-            var mask = Dilate(CreateMask(rgba, w, h), w, h);
-            var all = FindBlobs(mask, w, h);
-            var icons = ExcludeBystanders(FindIcons(mask, w, h, _diam, all).Where(b => b.Teal).ToList());
+            var icons = ExcludeBystanders(found.Where(b => b.Teal).ToList());
             _stackBlobs = all.Where(IsPossibleStack).ToList();
             _occluderBlobs = all.Where(IsPossibleOccluder).ToList();
 
@@ -187,6 +193,8 @@ namespace LoLProximityChat.Core.Services
             State = TrackingState.Scanning;
             Seen = false;
             Position = null;
+            Enemies = null;
+            _enemyTracks.Reset(); _coveredSinceMs.Clear();
             _last = null; _lastSeenGame = null; _lostAt = null;
             _velX = _velY = 0;
             _holdStartMs = _lastMovementMs = 0; _lockedTicks = 0;
@@ -973,6 +981,94 @@ namespace LoLProximityChat.Core.Services
                 }
                 return best;
             }
+        }
+
+        // ── The enemy icons the minimap draws (#71) ──
+        private const double MaxCoveredEnemyMs = 3000;
+        private readonly IconTracks _enemyTracks = new();
+        private readonly Dictionary<int, double> _coveredSinceMs = new(); // track id -> last time its icon was seen
+
+        private List<(float x, float y)> FindEnemies(byte[] mask, int w, int h, List<Blob> all, List<Blob> icons, double now)
+        {
+            // no wider than one icon and taken for one: its centre. Any other red shape: the icon rings in it, if any.
+            // Those come last: a pair can give a position too many, and the server keeps the first 10.
+            float single = _diam * 1.2f;
+            var lone = icons.Where(b => !b.Teal && b.Width <= single && b.Height <= single).ToList();
+            var enemies = lone.Concat(all.Where(b => !b.Teal && !lone.Any(i => (i.MinX, i.MinY, i.MaxX, i.MaxY) == (b.MinX, b.MinY, b.MaxX, b.MaxY)))
+                                         .SelectMany(b => IconRings(b, mask, w, h))).ToList();
+            _enemyTracks.Update([], enemies, now, _diam);
+
+            // Ported from LoLProxChat (camera-hearing.ts updateRiders, ENEMY_HIDDEN_NEAR_DIAMS, f78993a): an enemy icon that
+            // vanishes right against an ally's is under it and goes where it goes, or left when that ally is gone.
+            // 3 s at most, not his 6 (#69): it may as well have stepped into a brush there.
+            // Not a list: the rings in merged allies are only searched when an enemy icon is missing
+            var allies = icons.Where(b => b.Teal).Concat(all.Where(IsPossibleStack).SelectMany(b => IconRings(b, mask, w, h)));
+            var covered = new List<(float x, float y)>();
+            foreach (var t in _enemyTracks.All)
+            {
+                if (t.Matched) { _coveredSinceMs.Remove(t.Id); continue; }
+                if (t.WasMatched) _coveredSinceMs[t.Id] = t.LastSeenMs;
+                if (!_coveredSinceMs.TryGetValue(t.Id, out var since)) continue;
+                var over = allies.Select(b => (x: b.Cx, y: b.Cy)).Where(p => Dist(p.x, p.y, t.X, t.Y) <= _diam * 0.7f).ToList();
+                if (over.Count == 0 || now - since > MaxCoveredEnemyMs) { _coveredSinceMs.Remove(t.Id); continue; }
+                var at = over.MinBy(p => Dist(p.x, p.y, t.X, t.Y));
+                _enemyTracks.Pin(t.Id, at.x, at.y, now);
+                covered.Add(at);
+            }
+            return lone.Select(b => (b.Cx, b.Cy)).Concat(covered).Concat(enemies.Skip(lone.Count).Select(b => (b.Cx, b.Cy)))
+                .Select(p => ToGame(p.Item1, p.Item2)).ToList();
+        }
+
+        // Every icon ring in a blob: overlapping icons make one. LoLProxChat (camera-hearing.ts iconsInBlob, f78993a)
+        // counts them from the blob's size and spreads them along it, which misplaces a diagonal pair and counts a minion
+        // wave as champions. Here an icon is a circle whose outline is mostly the ring's colour: of two, the one
+        // underneath still shows half of its outline.
+        private const double RingOutlineMin = 0.6, RingCentreMax = 0.5;
+        private const int OutlineSamples = 24;
+        private List<Blob> IconRings(Blob b, byte[] mask, int w, int h)
+        {
+            if (Math.Min(b.Width, b.Height) < _diam * 0.66f || Math.Max(b.Width, b.Height) > _diam * 5) return [];
+            byte value = b.Teal ? (byte)1 : (byte)2;
+            int step = Math.Max(1, _diam / 12), inset = (int)(_diam * 0.4f);
+            var found = new List<(double score, Blob b)>();
+            for (int y = b.MinY + inset; y <= b.MaxY - inset; y += step)
+            for (int x = b.MinX + inset; x <= b.MaxX - inset; x += step)
+            {
+                double outline = OutlineShare(mask, w, h, x, y, value);
+                if (outline < RingOutlineMin) continue;
+                double centre = Annulus(mask, w, h, x, y, _diam * 0.55, value).CenterTeal;
+                if (centre <= RingCentreMax) found.Add((outline - centre, b with { Cx = x, Cy = y }));
+            }
+            // closer than a quarter of an icon is the same ring, or two that one position covers
+            var rings = new List<Blob>();
+            foreach (var (_, c) in found.OrderByDescending(f => f.score))
+                if (rings.All(k => Dist(k.Cx, k.Cy, c.Cx, c.Cy) > _diam * 0.25f)) rings.Add(c);
+            return rings;
+        }
+
+        // Share of the directions round (cx, cy) in which `value` shows where an icon's ring would be
+        private double OutlineShare(byte[] mask, int w, int h, int cx, int cy, byte value)
+        {
+            int hits = 0;
+            for (int k = 0; k < OutlineSamples; k++)
+            {
+                double cos = Math.Cos(2 * Math.PI * k / OutlineSamples), sin = Math.Sin(2 * Math.PI * k / OutlineSamples);
+                for (double d = _diam * 0.44; d <= _diam * 0.56; d++)
+                {
+                    int x = cx + (int)Math.Round(d * cos), y = cy + (int)Math.Round(d * sin);
+                    if (x < 0 || y < 0 || x >= w || y >= h || mask[y * w + x] != value) continue;
+                    hits++;
+                    break;
+                }
+            }
+            return hits / (double)OutlineSamples;
+        }
+
+        // One colour all over: PrintWindow gave nothing to read
+        private static bool IsBlank(byte[] rgba)
+        {
+            for (int i = 4; i < rgba.Length; i++) if (rgba[i] != rgba[i - 4]) return false;
+            return true;
         }
 
         private static List<Blob> FindIcons(byte[] mask, int w, int h, int iconDiam, List<Blob> blobs)
