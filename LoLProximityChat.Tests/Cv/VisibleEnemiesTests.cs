@@ -170,7 +170,7 @@ public class VisibleEnemiesTests
         MinimapScene Wave() // an allied wave in line, as big as two merged icons
         {
             var s = new MinimapScene().Ally(30, 30);
-            for (int i = 0; i < 9; i++) s.Disc(130 + i * 5, 130 + i * 3, 2, MinimapScene.Teal);
+            for (int i = 0; i < 11; i++) s.Disc(130 + i * 4, 130 + i * 2, 2, MinimapScene.Teal);
             return s;
         }
         AssertCovers(See(Wave().EnemyOnTop(136, 126)), 136, 126);
